@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.76 · 发现页深挖·hero 锚点对齐"
+    static let buildLabel = "v2.77 · 直播深挖·回看天数兜底"
 
     var body: some View {
         NavigationStack {
@@ -1086,6 +1086,13 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.77", title: "直播深挖·回看天数兜底", lines: [
+            "线路级回看兜底丢天数修好（真缺口）：频道无自有模板、走线路级 catchup 时 effectiveCatchup 第三分支返回 (source, nil)，#EXTM3U 头部的列表级 catchup-days 与频道级声明都被丢掉——超期节目仍亮「回看」钮、播放器「-30 分钟」时移也不受天数约束；现三条分支统一返回 channel.catchupDays（自有声明或列表级默认值，未声明仍为 nil = 不限期），catchupExpired 与时移钮 days == 0 隐藏随之生效",
+            "EPG 跨午夜节目修正（真缺口）：模板模式 JSON 节目单只给 HH:mm、按今天拼日期，23:30–00:30 的节目 end 早于 start——正在播永不显示、未播完就亮「回看」钮；现结束不晚于开始时顺延一天；XMLTV 全日期形态不受影响",
+            "XMLTV 分钟精度时间戳补回退（真缺口）：只给到分钟的源（\"202511111930 +0800\" / 无时区 \"202511111930\"）旧口径解析失败、整条节目被静默丢弃、频道显示无节目；现补 yyyyMMddHHmm Z / yyyyMMddHHmm 两档回退（仍按分钟对齐），秒级格式优先不变",
+            "catchup 模板回归：r2-catchup-selftest.py 重跑 24 项全过（原 19 项＋线路级兜底天数 5 项新用例：列表 7 天／频道 3 天／无声明 nil／天数 0 隐藏时移／无占位符线路模板返 None）",
+            "EPG 分钟对齐与时移入口回归通过（无改动）：频道列表与节目单 sheet 共用 epgTickStart（下一个整分钟起拍、60 秒一拍），节目交接时刻正好重绘；时移钮只在有占位符的生效模板且 catchupDays != 0 时出现（LiveView.effectiveCatchup 已判 hasPlaceholder，PlayerView:1251 再验）；全仓更新日志现 98 条（含本条）、严格降序、无重复，v2.77 置顶",
+        ]),
         Entry(version: "v2.76", title: "发现页深挖·hero 锚点对齐", lines: [
             "hero 锚点错位修好（真缺口）：v2.67 只修了锚点 id 消失的情形，锚点 id 仍在榜但换了位置时没修——榜单每天重排，旧锚点常在新榜里换到别的序号；scrollPosition 跟着 id 走，heroIndex 却只在 id 值变化时才更新，圆点、环境光、自动轮播三处仍指旧序号，与可见页错位。现 syncHeroPosition() 每次榜单落定都按锚点重算 heroIndex，位置变了还重开 6.5 秒自动轮播窗口，免得用户刚被换页又被自动轮播再 yank 一次",
             "榜单刷新海报缓存失效口径核对通过（无失效动作）：海报缓存按图片 URL 本身键（SHA256（URL＋尺寸），内存＋磁盘两级），TMDB 海报／背景图 URL 是内容寻址的——图变了路径必变、新路径即新键、旧文件随 150MB 淘汰清掉；刷新只换上屏的 URL，PosterImage 在 urlString 变化时重跑加载任务。口径已写进 DiscoverView.refresh() 注释",

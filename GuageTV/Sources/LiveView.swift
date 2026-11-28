@@ -145,9 +145,17 @@ struct LiveView: View {
         if channel.catchupType == "shift" {
             return ("?utc={utc}&lutc={lutc}", channel.catchupDays)
         }
+        // v2.77: 线路级兜底也带频道声明的天数——此前这里返回
+        // (source, nil)，列表级 catchup-days（如 #EXTM3U 头部
+        // 的 7 天）被丢掉：频道无自有模板、走线路级回看时，
+        // catchupExpired 拿不到天数、超期节目仍亮「回看」钮，
+        // 播放器时移也不受天数约束。频道级天数（自有声明或
+        // 列表级默认值）描述的是这份列表的回看保留期，与模板
+        // 来自哪一级无关；三条分支现统一返回 channel.catchupDays。
+        // 频道本身没声明天数时仍为 nil = 不限期。
         if let source = live.catchup?.source, !source.isEmpty,
            TVBoxConfig.CatchupTemplate.hasPlaceholder(source) {
-            return (source, nil)
+            return (source, channel.catchupDays)
         }
         return nil
     }

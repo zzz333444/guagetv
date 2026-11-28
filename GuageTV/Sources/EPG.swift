@@ -65,8 +65,14 @@ enum EPGService {
         }
         return list.compactMap { item in
             guard let title = item["title"] as? String,
-                  let start = time(item["start"]), let end = time(item["end"])
+                  let start = time(item["start"]), let end0 = time(item["end"])
             else { return nil }
+            // v2.77: 跨午夜节目（23:30–00:30）——end 按「今天」算
+            // 会早于 start：contains() 永假（正在播不显示）、
+            // end <= 现在恒真（未播完就亮「回看」钮）。结束不晚
+            // 于开始时顺延一天。
+            let end = end0 <= start
+                ? (cal.date(byAdding: .day, value: 1, to: end0) ?? end0) : end0
             return EPGProgramme(title: title, start: start, end: end)
         }.sorted { $0.start < $1.start }
     }
@@ -132,6 +138,9 @@ final class XMLTVParser: NSObject, XMLParserDelegate {
     }
 
     /// XMLTV timestamps: "20251111193000 +0800" (offset optional).
+    /// v2.77: 部分源只给到分钟（"202511111930 +0800" / 无时区
+    /// "202511111930"）——旧口径解析失败、整条节目被静默丢弃，
+    /// 频道显示无节目；补两档分钟精度回退（仍按分钟对齐）。
     private static func parseDate(_ raw: String?) -> Date? {
         guard let raw = raw?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
         let withZone = DateFormatter()
@@ -139,6 +148,12 @@ final class XMLTVParser: NSObject, XMLParserDelegate {
         if let date = withZone.date(from: raw) { return date }
         let plain = DateFormatter()
         plain.dateFormat = "yyyyMMddHHmmss"
-        return plain.date(from: raw)
+        if let date = plain.date(from: raw) { return date }
+        let minuteZone = DateFormatter()
+        minuteZone.dateFormat = "yyyyMMddHHmm Z"
+        if let date = minuteZone.date(from: raw) { return date }
+        let minutePlain = DateFormatter()
+        minutePlain.dateFormat = "yyyyMMddHHmm"
+        return minutePlain.date(from: raw)
     }
 }
