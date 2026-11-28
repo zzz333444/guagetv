@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.72 · 模块深挖·官方模块回归"
+    static let buildLabel = "v2.73 · 播放器深挖·预解析统计"
 
     var body: some View {
         NavigationStack {
@@ -1086,6 +1086,14 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.73", title: "播放器深挖·预解析统计", lines: [
+            "下集预解析加统计（真缺口）：此前只记一条失败日志，命中率看不见；现 TimingStats 新增预解析台账（触发／命中／失败／平均耗时），诊断卡与导出文本共用 timingSummary() 一并带出——「下集预解析 N 次，命中 M 次（X%），失败 K 次，平均 Yms」；命中只在切集消费到预解析结果时记（PlayerView 以 prefetchedEpisodes 集合为准，首集初始解析与换线同步解析不算命中，换线清空集合）",
+            "起播「解析」指标去污染（真缺口）：prefetchNext 的后台蜘蛛往返此前也调 recordResolve，一次冷 Jar 预解析能把起播解析平均拉高几秒；现预解析走自己的台账，解析段只记用户当下等待的三处——详情页首解析、切集、换线",
+            "预解析失败不阻塞当前集复核通过：prefetchNext 在后台 Task 里跑，失败只记台账＋一条诊断日志、重 arm 一次重试（进度到阈值＋15%）；当前集播放不受影响，切集失败仍停在当前集只弹原因；三段打点链路齐全——解析（DetailView／切集／换线）、首帧（首集一次、原生／mpv×点播／直播四桶）、HLS 播放列表／分片（LocalProxyServer，缓存命中另计）",
+            "弱网缓冲策略复核通过（无改动）：原生 VOD 开播前向缓冲 10 秒、起播 1 秒后长回 60 秒，直播 0 秒贴 live edge 且暂停不断网；mpv 缓存 120 秒／256 或 128MiB（按内存分级）／60 秒预读、cache-pause、流缓冲 1MiB、网络超时 30 秒＋断线重连（5 秒封顶退避）、音频时钟同步＋丢帧；看门狗分层——首卡 15 秒、恢复中 25 秒",
+            "mpv 首帧画质上限复核通过（无改动）：启动即按保存的画质档设 hls-bitrate（1080=8Mbps／720=4.5Mbps／480=1.8Mbps，自动不限），与原生 preferredMaximumResolution／preferredPeakBitRate 同数；HLS 探测收窄（.m3u8 用 512KiB／1 秒、其余 2MiB／2 秒），原生 startsOnFirstEligibleVariant 先上最低码率再爬升",
+            "横滑快进六参数回归核对通过（无改动，不许回退）：设置页与播放器内设置 sheet 共用 player.scrub* 六个 AppStorage 键（一屏范围 30%／封顶 600 秒／逐格粗细标准／逐格震动开／原生预览图开／mpv 关键帧跟手开），逐项对过 scrubSpan／scrubTickIfNeeded／scrubMoved 的读用处；4 分钟内短片一律整片映射，松手确认震不受逐格震动开关影响；全仓更新日志现 94 条（含本条）、严格降序、无重复，v2.73 置顶",
+        ]),
         Entry(version: "v2.72", title: "模块深挖·官方模块回归", lines: [
             "官方三模块全量自检回归（沙箱 Node 全真测试，shim 与当前 Modules.swift installShim 逐行一致）：bangumi 5/5 真数据（每日播出 24、近期注目 22、排行榜 47、年度新番 41、分类 47，条数与 11-28 基线一致）；music-demo 7/7 真数据，搜索 0→1 条；rex-tmdb 4 栏真数据（近一月地区剧集／综艺各 40、热门／最新电影各 20），7 栏无密钥报中文「未配置 TMDB 密钥」属预期，片单 0 条系 TMDB 官网 Cloudflare 挑战已知限制；零 FAIL",
             "Widget API 三条链逐条对源码核实无缺口：① Widget.i18n 顶层实时读 WidgetMetadata.i18n（Modules.swift:1838 起，r5-i18n-test.js 顶层调用与入口调用双 PASS，译文均返回）；② 弹幕按集匹配兜底（2084 起注释、2165 起取集逻辑，r5-danmu-chain-test.js fixed 9/9 PASS：第 5 集拿第 5 集弹幕、有编号仍按号匹配、超范围集号 clamp 到末集）；③ globalParams 变更失效栏目缓存（保存后 load(reset:bypassCache:true) 立即重拉；缓存 key 由合并参数生成、已存全局参数必进 key，改参后旧 key 数据不会被命中）",

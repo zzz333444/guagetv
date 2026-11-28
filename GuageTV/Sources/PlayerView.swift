@@ -358,6 +358,11 @@ struct PlayerView: View {
     @State private var sleepAtEpisodeEnd = false
     @State private var triedLines: Set<Int> = []
     @State private var prefetching: Set<Int> = []
+    /// v2.73: 哪些集号的 resolved 确由 prefetchNext 填入——
+    /// 命中统计只认这个集合。首集初始解析（DetailView 传入
+    /// initialResolved）与换线同步解析也写 resolved，但不进
+    /// 此集合，误算不成命中；换线时整集清空（见 switchLine）。
+    @State private var prefetchedEpisodes: Set<Int> = []
     /// P5: which episode index the 70% prefetch has already fired
     /// for — set once per episode so a failed resolve doesn't
     /// re-trigger on every progress tick past 70%.
@@ -2048,6 +2053,13 @@ struct PlayerView: View {
         timeshiftStart = nil
         guard episodes.indices.contains(target), target != index else { return }
         guard episodeResolver != nil, resolved[target] == nil else {
+            // v2.73: 快捷路径分两种——无解析器（原生 URL 直播，
+            // 不是预解析）与已解析；只有后者且该集在
+            // prefetchedEpisodes 里时才算一次预解析命中。
+            if episodeResolver != nil, prefetchedEpisodes.contains(target) {
+                prefetchedEpisodes.remove(target)
+                Diagnostics.recordPrefetchHit()
+            }
             index = target
             notifyEpisodeChange()
             return
@@ -2116,6 +2128,10 @@ struct PlayerView: View {
             activeLine = target
             episodes = targetEpisodes
             resolved = hit.map { [targetIndex: $0] } ?? [:]
+            // v2.73: 换线后旧线路的预解析结果全部作废，命中
+            // 集合同步清空，否则切回旧集号会把旧线结果误算
+            // 成新线的预解析命中。
+            prefetchedEpisodes.removeAll()
             pendingStart = keepPosition > 5 ? keepPosition : nil
             index = targetIndex
             notifyEpisodeChange()
@@ -2217,9 +2233,16 @@ struct PlayerView: View {
         let resolveStarted = Date()
         Task {
             let result = await episodeResolver(line, target)
-            Diagnostics.recordResolve(started: resolveStarted, ok: result.isOK)
+            // v2.73: 预解析走自己的台账，不再调 recordResolve——
+            // 后台蜘蛛往返不属于起播解析，混进去会拉高「解析
+            // 平均」；命中/失败由台账在诊断卡里单独可见。
+            Diagnostics.recordPrefetchAttempt(
+                ms: Int(Date().timeIntervalSince(resolveStarted) * 1000), ok: result.isOK)
             if case .ok(let url, let header) = result {
-                if activeLine == line { resolved[target] = (url, header) }
+                if activeLine == line {
+                    resolved[target] = (url, header)
+                    prefetchedEpisodes.insert(target)
+                }
             } else if activeLine == line, index + 1 == target {
                 // v2.17: remember the miss (with a diagnostic line
                 // so the hit rate is observable) — the progress

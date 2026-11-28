@@ -52,7 +52,8 @@ enum Diagnostics {
 
     /// Aggregated playback timing, kept apart from the 200-line
     /// text log: per-stage counts / totals / slow counts plus the
-    /// auto-line-failover ledger, so Settings → 关于 can show
+    /// auto-line-failover ledger and the next-episode prefetch
+    /// ledger (v2.73), so Settings → 关于 can show
     /// "最慢一段是哪段" without scrolling a log. Slow = resolve
     /// >3s, first frame >5s, HLS playlist/segment >2s.
     struct TimingStats: Codable {
@@ -82,6 +83,18 @@ enum Diagnostics {
         var failoverAttempts = 0
         var failoverSuccess = 0
         var failoverByReason: [String: Int] = [:]
+        /// v2.73 下集预解析台账：attempts = prefetchNext 触发
+        /// 次数（含 v2.17 的一次重试）；hits = 切集时命中已
+        /// 预解析结果的次数；misses = 预解析本身解析失败的
+        /// 次数；totalMs = 每次预解析蜘蛛往返耗时之和。
+        /// 命中只在 PlayerView 消费预解析结果时记（以
+        /// prefetchedEpisodes 集合为准，首集初始解析与换线
+        /// 同步解析不算）；attempts/misses 在 prefetchNext
+        /// 内记。旧数据无此字段时解码取零，从零累计。
+        var prefetchAttempts = 0
+        var prefetchHits = 0
+        var prefetchMisses = 0
+        var prefetchTotalMs = 0
     }
 
     private static let timingKey = "diagnostics.playbackTiming.v1"
@@ -106,7 +119,9 @@ enum Diagnostics {
 
     /// 解析段：spider playerContent / 解析接口整段耗时。
     /// Callers pass the start date; the ms math lives here so
-    /// every call site measures the same way.
+    /// every call site measures the same way. 下集预解析不走
+    /// 这里（v2.73：见 recordPrefetchAttempt），只记用户当下
+    /// 等待的解析——DetailView 首解析、切集、换线三处。
     static func recordResolve(started: Date, ok: Bool) {
         let ms = Int(Date().timeIntervalSince(started) * 1000)
         updateTiming { stats in
@@ -187,9 +202,26 @@ enum Diagnostics {
         }
     }
 
+    /// 下集预解析（v2.73）：后台蜘蛛往返不计入起播「解析」
+    /// 段——此前 prefetchNext 也调 recordResolve，一次冷 Jar
+    /// 预解析能把起播解析平均拉高几秒；现单独记台账。
+    static func recordPrefetchAttempt(ms: Int, ok: Bool) {
+        updateTiming { stats in
+            stats.prefetchAttempts += 1
+            stats.prefetchTotalMs += ms
+            if !ok { stats.prefetchMisses += 1 }
+        }
+    }
+
+    /// 切集时命中了预解析结果（goToEpisode 快捷路径上、
+    /// 且该集确由 prefetchNext 填入 resolved 时才记）。
+    static func recordPrefetchHit() {
+        updateTiming { stats in stats.prefetchHits += 1 }
+    }
+
     static func timingSummary() -> String {
         let s = timingStats()
-        guard s.resolveCount + s.firstFrameCount + s.playlistCount + s.segmentCount > 0 else {
+        guard s.resolveCount + s.firstFrameCount + s.playlistCount + s.segmentCount + s.prefetchAttempts > 0 else {
             return "起播打点：暂无数据，播一部片后这里显示解析 / 首帧 / HLS 各段平均耗时与自动换线统计。"
         }
         func avg(_ total: Int, _ count: Int) -> Int { count > 0 ? total / count : 0 }
@@ -211,6 +243,12 @@ enum Diagnostics {
                 .sorted(by: { $0.value > $1.value })
                 .map { "\($0.key)×\($0.value)" }.joined(separator: "、")
             out += " · 自动换线 \(s.failoverAttempts) 次，换线后解析成功 \(s.failoverSuccess) 次（\(reasons)）"
+        }
+        if s.prefetchAttempts > 0 {
+            // 命中率 = 命中 / 触发：一次触发至多产出一次命中
+            // （重试触发两次也只填一份结果），分子恒 ≤ 分母。
+            let rate = s.prefetchAttempts > 0 ? s.prefetchHits * 100 / s.prefetchAttempts : 0
+            out += " · 下集预解析 \(s.prefetchAttempts) 次，命中 \(s.prefetchHits) 次（\(rate)%），失败 \(s.prefetchMisses) 次，平均 \(avg(s.prefetchTotalMs, s.prefetchAttempts))ms"
         }
         return out
     }
