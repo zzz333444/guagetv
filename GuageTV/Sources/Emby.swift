@@ -1,6 +1,14 @@
 import Foundation
 import SwiftUI
 
+/// v2.74: posted when a favourite toggle succeeds on a detail
+/// page, so the home page's favourites row refreshes without
+/// waiting for a server switch (its .task(id:) only re-runs
+/// when the active server changes).
+extension Notification.Name {
+    static let embyFavoritesChanged = Notification.Name("guage.embyFavoritesChanged")
+}
+
 /// Emby client + browser (v1.41): sign in with the user's own
 /// server account, browse libraries / latest / series episodes,
 /// and play through the normal PlayerView via direct-stream
@@ -476,6 +484,12 @@ struct EmbyHomeView: View {
             Text("请检查网络后重试")
         }
         .task(id: activeServerID) { await load() }
+        // v2.74: a favourite toggled on a movie detail page
+        // refreshes just this row — the full load() above only
+        // re-runs on a server switch.
+        .onReceive(NotificationCenter.default.publisher(for: .embyFavoritesChanged)) { _ in
+            Task { favoriteItems = (try? await EmbyClient.favorites()) ?? [] }
+        }
     }
 
     /// Server switcher, shown only when more than one server is
@@ -1456,17 +1470,24 @@ struct EmbyMovieView: View {
         ].filter { !$0.value.isEmpty }
     }
 
+    /// v2.74: the resume source is the FRESH detail fetch when
+    /// it has landed, not the entry item — the list row may be
+    /// stale (watched on another device / loaded before the
+    /// last session), while itemDetail re-reads the server's
+    /// current PlaybackPositionTicks on every open.
+    private var resumeItem: EmbyClient.Item { detailItem ?? movie }
+
     /// Server resume position in seconds; the player only
     /// honours it past 5 seconds (its own resumeAt guard).
     private var resumeSeconds: Double {
-        Double(movie.positionTicks) / 10_000_000
+        Double(resumeItem.positionTicks) / 10_000_000
     }
 
     private var hasResume: Bool { resumeSeconds > 5 }
 
     private var remainingMinutes: Int {
-        guard movie.runTimeTicks > movie.positionTicks else { return 0 }
-        return Int((movie.runTimeTicks - movie.positionTicks) / 10_000_000 / 60)
+        guard resumeItem.runTimeTicks > resumeItem.positionTicks else { return 0 }
+        return Int((resumeItem.runTimeTicks - resumeItem.positionTicks) / 10_000_000 / 60)
     }
 
     /// v2.61 review — favourite/download parity with the
@@ -1513,7 +1534,7 @@ struct EmbyMovieView: View {
                         .lineSpacing(4)
                 }
                 actionRow
-                if hasResume, movie.runTimeTicks > 0 {
+                if hasResume, resumeItem.runTimeTicks > 0 {
                     VStack(alignment: .leading, spacing: 6) {
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
@@ -1522,7 +1543,7 @@ struct EmbyMovieView: View {
                                     .frame(height: 4)
                                 RoundedRectangle(cornerRadius: 2)
                                     .fill(Theme.accent)
-                                    .frame(width: geo.size.width * CGFloat(movie.positionTicks) / CGFloat(movie.runTimeTicks), height: 4)
+                                    .frame(width: geo.size.width * CGFloat(resumeItem.positionTicks) / CGFloat(resumeItem.runTimeTicks), height: 4)
                             }
                         }
                         .frame(height: 4)
@@ -1675,6 +1696,9 @@ struct EmbyMovieView: View {
             try await EmbyClient.setFavorite(itemID: movie.id, favorite: target)
             isFavorite = target
             note = target ? "已收藏，可在 Emby 首页收藏行看到" : "已取消收藏"
+            // v2.74: the home favourites row only reloads on a
+            // server switch — tell it to refresh just that row.
+            NotificationCenter.default.post(name: .embyFavoritesChanged, object: nil)
         } catch {
             note = "收藏失败：\(error.localizedDescription)"
         }

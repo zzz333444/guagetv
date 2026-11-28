@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.73 · 播放器深挖·预解析统计"
+    static let buildLabel = "v2.74 · Emby 深挖·续播与收藏同步"
 
     var body: some View {
         NavigationStack {
@@ -1086,6 +1086,13 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.74", title: "Emby 深挖·续播与收藏同步", lines: [
+            "电影详情页续播位置改读新鲜详情（真缺口）：续播条／「继续播放」／还剩分钟数此前全读进页时的列表项 positionTicks，列表行可能是旧数据（别处看过／进页前加载的）；现详情页拉到的 itemDetail 一到就改用它的 PlaybackPositionTicks，进度条与起播位置同步变新；列表项仍作进页前的初始值",
+            "收藏切换后首页收藏行即时刷新（真缺口）：Emby 首页只在切服务器时整页重载，电影页点收藏／取消收藏后回首页收藏行还是旧的；现切换成功发 embyFavoritesChanged 通知，首页只重拉收藏一行（favorites()，24 条上限），不整页重载",
+            "多服务器海报隔离复核通过（无改动）：海报缓存键 emby|服务器 id|条目 id，磁盘文件名前缀 emby-<服务器 tag 12 位>-<hash>.img；删服务器时只清该服务器的海报（PosterCache.clearEmbyPosters(serverID:)），缓存页 Emby 海报用量行与清缓存按钮同口径；v2.55 前的旧文件无前缀、不动，随正常淘汰清掉",
+            "剧集下载去重与完成提示回归通过（无改动）：enqueue 按下载地址去重（同地址非失败态直接返回已有项，单集页「已经下载好了」／在下中继续跟踪、整季已下完的计入批次总数）；单集与整季的完成／失败提示走 pendingDownloads 跟踪＋下载页内提示，系统通知在文件与 HLS 两路下完时都发；暂停的集不计入完成、删集后整剧下完标记失效",
+            "电影下载角标复核通过（已知局限，不改）：已下载按片名匹配（vodName == 电影名），同名不同片会误判；下载地址去重在 token 轮换后可能漏判（回退直链带 api_key），改键风险大于收益，记入计划文件备查；全仓更新日志现 95 条（含本条）、严格降序、无重复，v2.74 置顶",
+        ]),
         Entry(version: "v2.73", title: "播放器深挖·预解析统计", lines: [
             "下集预解析加统计（真缺口）：此前只记一条失败日志，命中率看不见；现 TimingStats 新增预解析台账（触发／命中／失败／平均耗时），诊断卡与导出文本共用 timingSummary() 一并带出——「下集预解析 N 次，命中 M 次（X%），失败 K 次，平均 Yms」；命中只在切集消费到预解析结果时记（PlayerView 以 prefetchedEpisodes 集合为准，首集初始解析与换线同步解析不算命中，换线清空集合）",
             "起播「解析」指标去污染（真缺口）：prefetchNext 的后台蜘蛛往返此前也调 recordResolve，一次冷 Jar 预解析能把起播解析平均拉高几秒；现预解析走自己的台账，解析段只记用户当下等待的三处——详情页首解析、切集、换线",
