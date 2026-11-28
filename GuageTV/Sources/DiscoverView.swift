@@ -220,7 +220,18 @@ struct DiscoverView: View {
                 applyList(key, titles)
             }
         }
-        guard generation == refreshGeneration, !trending.isEmpty else { return }
+        guard generation == refreshGeneration else { return }
+        if trending.isEmpty {
+            // v2.78: TMDB 开着但六个榜单全取不回来时，以前这里
+            // 静默 return——首启无缓存用户看诊断只有首帧与线路
+            // 解析，「发现内容」段缺席像卡住了；内容至今未出过
+            // 屏时记一行失败，说明是取数失败而非加载中。内容已
+            // 出过屏时不记（行内失败态与重试按钮已可见）。
+            if !StartupTiming.firstContentRecorded {
+                StartupTiming.mark("发现内容加载失败 · 6 个榜单均未取回")
+            }
+            return
+        }
         let fresh = TMDBClient.DiscoverCache(
             savedAt: Date().timeIntervalSince1970,
             trending: trending, week: week, movies: movies,
@@ -268,13 +279,16 @@ struct DiscoverView: View {
     /// One list arriving early paints its row immediately instead
     /// of waiting for the other five (see refresh()).
     private func applyList(_ key: Int, _ titles: [TMDBClient.TMDBTitle]) {
+        // v2.57: 首个列表落定 = 发现内容首次上屏，记冷启动打点
+        // （守卫只记一次）。v2.78: 以前只在 trending（key 0）落
+        // 定时记——trending 取失败、但本周热门等行已画出时，
+        // 内容明明在屏上，打点却永不触发，三段对照缺一段；
+        // 现任一榜单首落即记。
+        StartupTiming.markFirstContentOnce()
         switch key {
         case 0:
             trending = titles
             syncHeroPosition()
-            // v2.57: 无缓存时首个 trending 列表落定 = 发现内容
-            // 首次上屏，记冷启动打点（守卫只记一次）。
-            StartupTiming.markFirstContentOnce()
         case 1: week = titles
         case 2: nowPlaying = titles
         case 3: movies = titles

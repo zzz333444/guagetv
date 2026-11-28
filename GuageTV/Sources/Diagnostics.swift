@@ -353,4 +353,9 @@ enum StartupTiming {
         firstContentMarked = true
         mark("发现内容已出")
     }
+
+    /// v2.78: 发现内容是否已出过屏（供 DiscoverView.refresh
+    /// 在六个榜单全取不回来时判定——内容至今未出才记失败行，
+    /// 已出过屏时行内失败态与重试按钮已可见，不再记）。
+    static var firstContentRecorded: Bool { firstContentMarked }
 }

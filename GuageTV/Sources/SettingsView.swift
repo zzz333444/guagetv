@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.77 · 直播深挖·回看天数兜底"
+    static let buildLabel = "v2.78 · 性能深挖·冷启打点补齐"
 
     var body: some View {
         NavigationStack {
@@ -1086,6 +1086,12 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.78", title: "性能深挖·冷启打点补齐", lines: [
+            "冷启「发现内容」打点补两处静默缺口（真缺口）：①以前只在 trending 落定时记——trending 取失败、但本周热门等行已画出时，内容明明在屏上，打点却永不触发；现任一榜单首落即记（applyList 顶部，守卫仍只记一次）；②TMDB 开着、六个榜单全取不回来时 refresh() 静默 return，首启无缓存用户看诊断只有首帧与线路解析、缺一段像卡住了；现内容至今未出过屏时记一行「发现内容加载失败 · 6 个榜单均未取回」，已出过屏时不记（行内失败态与重试按钮已可见）",
+            "冷启三打点回归通过（无改动）：v2.68 补的两条静默日志仍在——无配置时「线路解析失败 · 无可用配置」（ContentView:126）、TMDB 未开时「发现内容未启用（TMDB 未开）」（DiscoverView:126）；首帧／线路解析／发现内容三段均带启动后毫秒（msSinceStart），诊断卡与导出文本共用 timingSummary",
+            "图片并行解码与内存告警阶梯复核通过（无改动）：解码仍走 Task.detached 并行（PosterStore.decodeOffActor，磁盘命中与网络取回两路都走）；in-flight 表按 URL 去重；内存告警阶梯仍为基础分档 >> 步数、下限 12MB（6 GiB 机型 160→80→40→20→12MB），上限降档后本轮启动内不再回升；自测 r8-perf-selftest.py 重跑 30 项全过，另补 v2.78 两处修复的镜像用例",
+            "py 预热单发守卫复核通过（无改动）：prewarm 守卫判定＋置位仍在串行队列块内（PythonRuntime:55-57），5 路并发只 boot 一次；invoke 仍用 queue.sync 排队等在途 boot，不重复 boot；ContentView 扫描与解析并行（先 detached 扫描 \".py\" 再解析，解析后精确判定作兜底）口径未变；全仓更新日志现 99 条（含本条）、严格降序、无重复，v2.78 置顶",
+        ]),
         Entry(version: "v2.77", title: "直播深挖·回看天数兜底", lines: [
             "线路级回看兜底丢天数修好（真缺口）：频道无自有模板、走线路级 catchup 时 effectiveCatchup 第三分支返回 (source, nil)，#EXTM3U 头部的列表级 catchup-days 与频道级声明都被丢掉——超期节目仍亮「回看」钮、播放器「-30 分钟」时移也不受天数约束；现三条分支统一返回 channel.catchupDays（自有声明或列表级默认值，未声明仍为 nil = 不限期），catchupExpired 与时移钮 days == 0 隐藏随之生效",
             "EPG 跨午夜节目修正（真缺口）：模板模式 JSON 节目单只给 HH:mm、按今天拼日期，23:30–00:30 的节目 end 早于 start——正在播永不显示、未播完就亮「回看」钮；现结束不晚于开始时顺延一天；XMLTV 全日期形态不受影响",
