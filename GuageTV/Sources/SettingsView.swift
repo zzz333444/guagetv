@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.69 · UI·Rex 细节核查"
+    static let buildLabel = "v2.70 · 稳定扫荡·备份白名单补齐"
 
     var body: some View {
         NavigationStack {
@@ -1086,6 +1086,13 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.70", title: "稳定扫荡·备份白名单补齐", lines: [
+            "备份白名单补齐（真缺口）：全仓 UserDefaults 键逐个对白名单核查，10 组持久化设置恢复时被悄悄丢弃、还原后无声回默认值——drpy 本地存储、触感开关、HLS 去广告上次统计、直播收藏／自定义分组／折叠与选中态（含分源 live.*.<后缀> 键）、搜索偏好与历史、紧凑底栏、追剧更新提醒开关、下载完结标记与断点续传数据、诊断日志与起播打点（含首帧分桶）。现全部进白名单；downloads.json 清单与已下载视频文件仍不进备份（清单没了媒体文件会悬空、视频本身太大）",
+            "Emby 电影详情页复查通过：v2.61 新增的页面状态全是 @State 临时态（detailItem／收藏／下载提示），无新增持久化键；续播位置与 IsFavorite 每次从服务器现取，下载态由 DownloadManager 现算——备份侧无缺口，不用补",
+            ".guagebak 恢复复查通过：设置全量写回、配置与模块先清后写（删线不复活）、历史按 payload 形态分流到 history-store.json／history.json 并清对端、恢复后 FWDColumnCache.clearAll 仍在（v2.59 修的旧模块栏目缓存复活未回归）",
+            "诊断可见性复查通过：首帧分桶（原生／mpv × 点播／直播）由 timingSummary() 一并带出，诊断卡与导出文本共用同一行；recordFirstFrame 只在播放器首次进入播放时记一次，引擎与直播标志由 PlayerView 现场传入",
+            "强制解包／主线程阻塞／超时口径全仓再扫无改动：try!／as!／显式强制解包仍为零（仅剩 WKNavigation! 协议签名与 required init 的 fatalError 桩）；无 DispatchQueue.main.sync，四处信号量等待均不在主线程（JS 串行队列、HLS 代理后台队列、SMB 代理线程、2 秒封顶的本地代理启动）；超时口径齐全——NetFetch 20／12／25 秒、Jar 15／95／60 秒、模块 tmdb 12 秒、JS 同步取数按模块 timeout＋5 秒封顶、HLS 15／8 秒、SMB 建连 30 秒／分片读 60 秒（代理线程），Emby／TMDB 走 URLSession 默认 60 秒异步超时、无无限等待",
+        ]),
         Entry(version: "v2.69", title: "UI·Rex 细节核查", lines: [
             "触感双震修好（真缺口）：播放/暂停按钮先震 medium、togglePlay() 里又埋了一个 tap()，点一次震两次；自动暂停（播完/中断）无手势也跟着震一下。现 togglePlay() 不再自带触感，两个按钮的 medium() 保留，自动暂停静默。seekBy() 同病：设置页快进/快退钮自带 tap() 又撞上函数内的 tap()，现触感改由手势处各发一次（双击区与设置页按钮），函数内不再埋",
             "主动作触感对齐（真缺口）：详情页主播放钮与 Emby 电影详情页的播放/下载钮一直用轻震 tap()，而 Haptics 文档规定主动作（播放/下载/确认）用 medium——Emby 剧集页、直播回看、历史播放、模块播放早已是 medium。现三处改 medium；收藏切换仍是 tap（与详情页收藏切换一致），点按/选择/主动作三档现全仓一致",

@@ -159,6 +159,23 @@ enum BackupStore {
         // password itself lives in the keychain and is never a
         // UserDefaults key, so it can never land in this snapshot.
         "backup.auto.", "backup.encryptExport",
+        // v2.70: stability sweep — full UserDefaults key audit
+        // found ten persistent groups the whitelist silently
+        // dropped on every restore (settings reverted to
+        // defaults with no error): drpy local storage, haptics
+        // toggle, HLS ad-filter last-run stats, live favourites /
+        // custom groups / collapse + selection state (incl. the
+        // per-source "live.*.<suffix>" keys), search prefs +
+        // recents, compact tab bar, watch-update notify toggle,
+        // download completed-series marks + resume blobs, and the
+        // diagnostics log + playback timing (so first-frame
+        // buckets survive a restore). downloads.json + the
+        // downloaded-media files stay OUT on purpose: the
+        // manifest would dangle without its media files, and the
+        // media themselves are far too big for a settings backup.
+        "drpy.", "haptics.enabled", "hlsAdblock.", "live.",
+        "search.", "tabCompact.v1", "watchNotify.enabled",
+        "downloads.", "downloadResumeData.v1", "diagnostics.",
     ]
 
     private static func supportDir() -> URL {
