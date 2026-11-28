@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.70 · 稳定扫荡·备份白名单补齐"
+    static let buildLabel = "v2.71 · 收官·Rex 差距清单三版"
 
     var body: some View {
         NavigationStack {
@@ -1086,6 +1086,13 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.71", title: "收官·Rex 差距清单三版", lines: [
+            "更新日志核查通过：v2.61–v2.70 逐条对过第十一次通宵计划文件记录，内容对齐；全仓更新日志现 92 条（含本条）、严格降序、无重复，v2.71 置顶；v2.60 定稿时的「81 条」经数对上（81＋v2.61–v2.70 十条＝91，再加本条 92）",
+            "版本口径全查通过：buildLabel、project.yml（2.71／271）、更新日志首条三处一致；全仓其余 v2.61–v2.70 字面量只剩版本注释与条目本身；设置页「更新日志」行与关于页「版本」行均从 buildLabel 自动取，不会再落后",
+            "Rex 差距清单三版定稿（结论记计划文件末尾）：二版六项仍欠全部清账——Emby 电影详情页（v2.61，Emby.swift:1414 起）、列表级 catchup-days 与 catchupType（v2.62，ConfigLoader.swift:104／LiveListParser.swift:42，含 ${(b)…} 带括号模板根因修复）、首帧分桶（v2.63，Diagnostics.swift:65）、同名同年拆卡与搜索报错中文（v2.64，SearchView.swift:541／1034）；另新对齐两项——Widget.i18n 顶层实时读词典、弹幕按集匹配兜底（v2.65，Modules.swift:1829／2084，源码行号已核）",
+            "三版仍欠改列既定口径：搜索「有响应」计数（熔断跳过的站不采样、只记实际试过的站）是 v2.54 既定口径而非待修缺口，v2.75（R6）再把它写进代码注释与诊断；除此之外无待修缺口。平台限制仍在 10 项（动态封面只标注不播、userId／configId 无标识可注、栏目缓存默认 30 分钟有意偏差、i18n 字面量内仍取不到词典、validate.mjs 静态校验跑不起来、TMDB 片单 0 条系官网 Cloudflare 挑战、字幕 isDefault 字段警告、官方 run-module.mjs 未复跑、M3U catchup-source 逐频道属性未接、音乐模块无原生播放器页）；guide 仍为 0.0.7，未见新版",
+            "本轮只做收官修正，不加新功能",
+        ]),
         Entry(version: "v2.70", title: "稳定扫荡·备份白名单补齐", lines: [
             "备份白名单补齐（真缺口）：全仓 UserDefaults 键逐个对白名单核查，10 组持久化设置恢复时被悄悄丢弃、还原后无声回默认值——drpy 本地存储、触感开关、HLS 去广告上次统计、直播收藏／自定义分组／折叠与选中态（含分源 live.*.<后缀> 键）、搜索偏好与历史、紧凑底栏、追剧更新提醒开关、下载完结标记与断点续传数据、诊断日志与起播打点（含首帧分桶）。现全部进白名单；downloads.json 清单与已下载视频文件仍不进备份（清单没了媒体文件会悬空、视频本身太大）",
             "Emby 电影详情页复查通过：v2.61 新增的页面状态全是 @State 临时态（detailItem／收藏／下载提示），无新增持久化键；续播位置与 IsFavorite 每次从服务器现取，下载态由 DownloadManager 现算——备份侧无缺口，不用补",
