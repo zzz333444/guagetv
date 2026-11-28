@@ -264,7 +264,15 @@ enum TMDBClient {
 
     // MARK: Title artwork (hero logos)
 
-    private static var logoCache: [String: String] = [:]
+    /// v2.76: hero-logo URL cache, 12 h TTL (matches the
+    /// Discover feed's staleness policy — a logo file change
+    /// on TMDB's side used to stick for the whole process
+    /// lifetime, since the URL string was cached per title id
+    /// with no expiry). The Discover page's own `logos` dict
+    /// is pruned on every list landing; this static cache is
+    /// the only copy that could outlive a refresh.
+    private static var logoCache: [String: (url: String, savedAt: TimeInterval)] = [:]
+    private static let logoCacheTTL: TimeInterval = 12 * 3600
     private static let logoLock = NSLock()
 
     /// The title's official logo artwork (transparent PNG) for the
@@ -276,7 +284,7 @@ enum TMDBClient {
         logoLock.lock()
         let hit = logoCache[cacheKey]
         logoLock.unlock()
-        if let hit { return hit }
+        if let hit, Date().timeIntervalSince1970 - hit.savedAt < logoCacheTTL { return hit.url }
         guard isOn else { return "" }
         var comps = URLComponents(string: base + "/3/\(item.mediaType)/\(item.id)/images")
         comps?.queryItems = [
@@ -295,7 +303,7 @@ enum TMDBClient {
             }
         }
         logoLock.lock()
-        logoCache[cacheKey] = found
+        logoCache[cacheKey] = (found, Date().timeIntervalSince1970)
         logoLock.unlock()
         return found
     }

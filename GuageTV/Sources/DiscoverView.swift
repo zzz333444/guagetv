@@ -169,6 +169,21 @@ struct DiscoverView: View {
             || !heroItems.contains(where: { $0.id == heroScrollID }) {
             heroScrollID = currentID
         }
+        // v2.76: the anchor id may survive a refresh at a
+        // different index (trending reshuffles daily) — the
+        // scroll position follows the id, but heroIndex only
+        // tracked the id *value* changing, so the dots, the
+        // ambient art and the auto-advance kept pointing at
+        // the old index while the visible page had moved.
+        // Re-derive the index from the anchor on every list
+        // landing; a shift also restarts the 6.5 s auto-advance
+        // window so the user is not yanked twice in a row.
+        if let anchor = heroScrollID,
+           let anchorIndex = heroItems.firstIndex(where: { $0.id == anchor }),
+           anchorIndex != heroIndex {
+            heroIndex = anchorIndex
+            lastHeroTouch = Date()
+        }
         logos = logos.filter { entry in
             heroItems.contains { $0.id == entry.key }
         }
@@ -211,6 +226,14 @@ struct DiscoverView: View {
             trending: trending, week: week, movies: movies,
             shows: shows, top: top, nowPlaying: nowPlaying)
         Task.detached(priority: .utility) { TMDBClient.saveDiscoverCache(fresh) }
+        // v2.76: a list refresh needs no poster-cache
+        // invalidation — PosterCache is keyed by the art URL
+        // itself (SHA256 of URL + size), and TMDB art URLs are
+        // content-addressed: a changed poster/backdrop gets a
+        // new path, hence a new key, and the old file ages out
+        // through the 150 MB sweep. A refresh only swaps which
+        // URLs are on screen; PosterImage re-runs its load task
+        // whenever urlString changes.
         // v2.03 prefetch throttling: hero art + the first row only,
         // 10 URLs max — the old 14-URL fan-out fired on every load
         // including cache repaints.

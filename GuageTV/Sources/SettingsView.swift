@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.75 · 搜索深挖·有响应计数口径"
+    static let buildLabel = "v2.76 · 发现页深挖·hero 锚点对齐"
 
     var body: some View {
         NavigationStack {
@@ -1086,6 +1086,13 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.76", title: "发现页深挖·hero 锚点对齐", lines: [
+            "hero 锚点错位修好（真缺口）：v2.67 只修了锚点 id 消失的情形，锚点 id 仍在榜但换了位置时没修——榜单每天重排，旧锚点常在新榜里换到别的序号；scrollPosition 跟着 id 走，heroIndex 却只在 id 值变化时才更新，圆点、环境光、自动轮播三处仍指旧序号，与可见页错位。现 syncHeroPosition() 每次榜单落定都按锚点重算 heroIndex，位置变了还重开 6.5 秒自动轮播窗口，免得用户刚被换页又被自动轮播再 yank 一次",
+            "榜单刷新海报缓存失效口径核对通过（无失效动作）：海报缓存按图片 URL 本身键（SHA256（URL＋尺寸），内存＋磁盘两级），TMDB 海报／背景图 URL 是内容寻址的——图变了路径必变、新路径即新键、旧文件随 150MB 淘汰清掉；刷新只换上屏的 URL，PosterImage 在 urlString 变化时重跑加载任务。口径已写进 DiscoverView.refresh() 注释",
+            "hero 标题美术字缓存补 12 小时 TTL（真缺口）：TMDBClient.logoCache 按片名 id 存 logo URL 字符串、无过期，TMDB 那边换了 logo 文件、本进程内仍用旧 URL 直到重启；发现页自己的 logos 字典每次落榜都剪枝，只有这份静态缓存能活过刷新。现存入时记时间、12 小时过期（与发现页缓存新鲜度口径一致），过期重拉 /images",
+            "TMDB 三级链代码侧复核通过（无改动）：App 侧 getJSON（TMDB.swift）与模块侧 tmdbResponse（Modules.swift:1872 起）仍是两级自动——配置地址（默认 api.themoviedb.org）→ JarProxy 转发（12 秒模块侧、URLSession 默认 60 秒 App 侧），api.tmdb.org 短域名只是设置页可手动填的地址选项、不走自动切换；沙箱参考实测：三路无 Key 均 1–3 秒回 TMDB 原文 401（Invalid API key），图片直连与 /tmdbimg 转发均回 404（假图名不存在、链路本身通）；JarProxy 首击曾 15 秒超时，系 Render 免费实例冷唤醒、重试即 3.1 秒回 401。另记一处观察未改：设置页 testConnection() 只测配置地址、不走转发兜底，配置地址死但转发活时探针会报失败、而发现页实际能出数据",
+            "全仓更新日志现 97 条（含本条）、严格降序、无重复，v2.76 置顶",
+        ]),
         Entry(version: "v2.75", title: "搜索深挖·有响应计数口径", lines: [
             "「有响应」计数口径落实（真缺口，差距清单三版唯一遗留项）：底部汇总与无结果提示此前用 total − responded 当「超时或失败」，熔断跳过的站与嗅探不出类型的站从未试过也被算成超时／失败；现新增 tried（实际试过）计数——CMS 每起 handleResult 记一次、py／JS／Jar／模块每起实际尝试记一次，嗅探本身不算尝试；汇总分母改 tried，跳过的站单列「未试」（skipped ＝ total − tried），失败数 ＝ tried − responded；已停止时不单列未试（剩余来源是没轮到）。同一组数字写进诊断日志（Diagnostics.log「搜索」，与底部汇总同一口径）",
             "模块分组折叠回归通过（无改动）：新搜即清 collapsedModules，流式到达时只折叠新到的组（modOut.count > 1 才插），手动展开／折叠不再被后到的模块组冲掉；首组默认展开、零结果模块进折叠的「模块无结果」行",
