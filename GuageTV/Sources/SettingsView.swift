@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.74 · Emby 深挖·续播与收藏同步"
+    static let buildLabel = "v2.75 · 搜索深挖·有响应计数口径"
 
     var body: some View {
         NavigationStack {
@@ -1086,6 +1086,12 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.75", title: "搜索深挖·有响应计数口径", lines: [
+            "「有响应」计数口径落实（真缺口，差距清单三版唯一遗留项）：底部汇总与无结果提示此前用 total − responded 当「超时或失败」，熔断跳过的站与嗅探不出类型的站从未试过也被算成超时／失败；现新增 tried（实际试过）计数——CMS 每起 handleResult 记一次、py／JS／Jar／模块每起实际尝试记一次，嗅探本身不算尝试；汇总分母改 tried，跳过的站单列「未试」（skipped ＝ total − tried），失败数 ＝ tried − responded；已停止时不单列未试（剩余来源是没轮到）。同一组数字写进诊断日志（Diagnostics.log「搜索」，与底部汇总同一口径）",
+            "模块分组折叠回归通过（无改动）：新搜即清 collapsedModules，流式到达时只折叠新到的组（modOut.count > 1 才插），手动展开／折叠不再被后到的模块组冲掉；首组默认展开、零结果模块进折叠的「模块无结果」行",
+            "年份归一回归通过（无改动）：normalizedYear 取首个 (19|20)\\d{2}，「2024」「2024年」「2024-01-01」同归「2024」；同名分组键、年份筛选 chips、卡片副行三处共用归一后年份，模块四位年份天然幂等",
+            "超时底部汇总回归通过（无改动）：五池失败采样均 cap 3（CMS 失败与 12 秒超时各一、py／JS／Jar／模块各一），无结果时 failureNote 列出、有结果时 finalNote 追加「超时／失败：」行；整类零响应与熔断跳过说明进括号附注；全仓更新日志现 96 条（含本条）、严格降序、无重复，v2.75 置顶",
+        ]),
         Entry(version: "v2.74", title: "Emby 深挖·续播与收藏同步", lines: [
             "电影详情页续播位置改读新鲜详情（真缺口）：续播条／「继续播放」／还剩分钟数此前全读进页时的列表项 positionTicks，列表行可能是旧数据（别处看过／进页前加载的）；现详情页拉到的 itemDetail 一到就改用它的 PlaybackPositionTicks，进度条与起播位置同步变新；列表项仍作进页前的初始值",
             "收藏切换后首页收藏行即时刷新（真缺口）：Emby 首页只在切服务器时整页重载，电影页点收藏／取消收藏后回首页收藏行还是旧的；现切换成功发 embyFavoritesChanged 通知，首页只重拉收藏一行（favorites()，24 条上限），不整页重载",

@@ -1252,6 +1252,18 @@ struct SearchView: View {
         searchTotalCount = total
         var done = 0
         var responded = 0
+        /// v2.75 计数口径（Rex 差距清单三版「既定口径」落
+        /// 地）：只记实际试过的站。`responded` = 实际发出
+        /// 搜索并收到回答的来源数（含零结果回答——回答了
+        /// 就是有响应）；`tried` = 实际试过的来源数；熔断
+        /// 跳过的站与嗅探不出类型的站从未试过，不进 tried、
+        /// 不进 responded、不进 errorSamples。底部汇总的分
+        /// 母是 tried 不是 total，否则跳过的站会被算成
+        /// 「超时或失败」。`total` 只用于进度（done/total）
+        /// 与「未试」数（total − tried）。嗅探本身不是一次
+        /// 搜索尝试：unknown 站只有嗅出类型、进了 py/JS 池
+        /// 并真正搜过，才进 tried。
+        var tried = 0
         var out: [(site: TVBoxConfig.Site, items: [VodItem])] = []
         /// Sites that answered with zero results (v1.96): streamed
         /// into `emptySites` as they answer, so the rail's folded
@@ -1296,6 +1308,10 @@ struct SearchView: View {
             /// enclosing function, so calling tick() from it was a
             /// hard error (#266); callers await into it instead.
             @MainActor func handleResult(_ site: TVBoxConfig.Site, _ raced: Result<[VodItem], Error>?) {
+                // v2.75：每一次 handleResult 对应一次实际尝试
+                // （成功／失败／12 秒超时都算试过），tried 在
+                // 此处记；responded 只在收到回答时记。
+                tried += 1
                 switch raced {
                 case .success(let items):
                     responded += 1
@@ -1407,6 +1423,7 @@ struct SearchView: View {
                 break
             }
             catTried["py", default: 0] += 1
+            tried += 1 // v2.75：实际尝试才记；熔断 break 在此行之前，不进 tried
             progressText = statusLine("正在搜 py 站：\(site.name)")
             let items = await hardTimeout(15) { await searchPy(site, keyword: kw) }
             if let items {
@@ -1438,6 +1455,7 @@ struct SearchView: View {
                 break
             }
             catTried["JS", default: 0] += 1
+            tried += 1 // v2.75：实际尝试才记；熔断 break 在此行之前，不进 tried
             progressText = statusLine("正在搜 JS 站：\(site.name)")
             let items = await hardTimeout(15) { await searchJS(site, keyword: kw) }
             if let items {
@@ -1471,6 +1489,7 @@ struct SearchView: View {
                 break
             }
             catTried["Jar", default: 0] += 1
+            tried += 1 // v2.75：实际尝试才记；熔断 break 在此行之前，不进 tried
             progressText = statusLine("正在搜 Jar 站：\(site.name)")
             let items = await hardTimeout(25) { await searchJar(site, jar: jarMap[site.key] ?? activeJar, keyword: kw) }
             if let items {
@@ -1506,6 +1525,7 @@ struct SearchView: View {
                 break
             }
             catTried["模块", default: 0] += 1
+            tried += 1 // v2.75：实际尝试才记；熔断 break 在此行之前，不进 tried
             progressText = statusLine("正在搜模块：\(record.meta.localized(record.meta.title.isEmpty ? record.id : record.meta.title))")
             let items = await hardTimeoutFWD(15) { await searchModule(record, keyword: kw) }
             if let items {
@@ -1536,20 +1556,37 @@ struct SearchView: View {
         }
         var catNotes: [String] = []
         for (label, key) in [("CMS", "CMS"), ("py", "py"), ("JS", "JS"), ("Jar", "Jar"), ("模块", "模块")] {
-            let tried = catTried[key] ?? 0
-            if tried > 0 && (catResponded[key] ?? 0) == 0 {
-                catNotes.append("\(label) 类 \(tried) 个\(label == "模块" ? "模块" : "站")全部无响应")
+            let triedInCat = catTried[key] ?? 0
+            if triedInCat > 0 && (catResponded[key] ?? 0) == 0 {
+                catNotes.append("\(label) 类 \(triedInCat) 个\(label == "模块" ? "模块" : "站")全部无响应")
             }
         }
         catNotes += poolNotes
+        // v2.75：分母是 tried（实际试过），不是 total——
+        // 熔断跳过与嗅探未识别的来源从未试过，算进「超时
+        // 或失败」是错账；它们单列为「未试」（skipped =
+        // total − tried）。已停止时不单列：剩余来源是没
+        // 轮到，不是熔断跳过或无法识别。
+        let skipped = total - tried
+        let hits = out.reduce(0) { $0 + $1.items.count } + modOut.reduce(0) { $0 + $1.items.count }
         if out.isEmpty && modOut.isEmpty {
-            failureNote = "共搜了 \(total) 个来源，\(responded) 个有响应、\(total - responded) 个超时或失败；换个片名或换条线路试试"
+            failureNote = "共试了 \(tried) 个来源，\(responded) 个有响应、\(tried - responded) 个超时或失败"
+            if skipped > 0 && !Task.isCancelled {
+                failureNote += "；另有 \(skipped) 个未试（熔断跳过或无法识别类型）"
+            }
+            failureNote += "；换个片名或换条线路试试"
             if !errorSamples.isEmpty {
                 failureNote += "\n" + errorSamples.joined(separator: "\n")
             }
         }
         finalNote = (Task.isCancelled ? "已停止 · " : "")
-            + "搜完 \(total) 个来源 · \(responded) 个有响应 · 命中 \(out.reduce(0) { $0 + $1.items.count } + modOut.reduce(0) { $0 + $1.items.count }) 条"
+            + "搜完 \(tried) 个来源 · \(responded) 个有响应 · 命中 \(hits) 条"
+        if skipped > 0 && !Task.isCancelled {
+            finalNote += " · \(skipped) 个未试"
+        }
+        // v2.75：同一组数字写进诊断日志——搜索页底部汇总
+        // 与诊断导出用同一口径（只记实际试过的站）。
+        Diagnostics.log("搜索", "「\(kw)」· 试了 \(tried) 个来源 · \(responded) 个有响应 · \(skipped) 个未试 · 命中 \(hits) 条")
         if !catNotes.isEmpty {
             finalNote += "（" + catNotes.joined(separator: "；") + "）"
         }
