@@ -2540,7 +2540,7 @@ struct ModulesView: View {
                             if !record.meta.icon.isEmpty {
                                 PosterImage(urlString: record.meta.icon, pixelSize: 240)
                                     .frame(width: 38, height: 38)
-                                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                                    .clipShape(RoundedRectangle(cornerRadius: Theme.smallRadius))
                             } else {
                                 Image(systemName: "puzzlepiece.extension")
                                     .foregroundStyle(Theme.accent)
@@ -2913,7 +2913,7 @@ struct ModulesView: View {
             if !entry.icon.isEmpty {
                 PosterImage(urlString: entry.icon, pixelSize: 240)
                     .frame(width: 38, height: 38)
-                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.smallRadius))
             } else {
                 Image(systemName: "puzzlepiece.extension")
                     .foregroundStyle(Theme.accent)

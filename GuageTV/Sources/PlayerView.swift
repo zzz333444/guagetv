@@ -822,7 +822,7 @@ struct PlayerView: View {
                 Image(uiImage: previewImage)
                     .resizable().aspectRatio(contentMode: .fill)
                     .frame(width: 168, height: 94)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.smallRadius))
             }
             VStack(spacing: 2) {
                 Text("\(timeLabel(scrubTarget)) / \(timeLabel(duration))")
@@ -3184,7 +3184,7 @@ private struct SeekBar: View {
                 Image(uiImage: preview)
                     .resizable().aspectRatio(contentMode: .fill)
                     .frame(width: bubbleWidth, height: 72)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.smallRadius))
             }
             Text(timeText(fraction * duration))
                 .font(.system(size: 12, weight: .semibold).monospacedDigit())

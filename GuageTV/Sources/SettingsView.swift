@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.78 · 性能深挖·冷启打点补齐"
+    static let buildLabel = "v2.79 · UI·Rex 细节核查"
 
     var body: some View {
         NavigationStack {
@@ -1086,6 +1086,14 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.79", title: "UI·Rex 细节核查", lines: [
+            "玻璃常数全仓扫（v2.69 七处未回退）：卡片圆角只剩 Theme.cardRadius 20／innerCardRadius 16／posterRadius 12／smallRadius 10 四档；本轮修 6 处手写字面量——Emby 服务器切换卡与媒体库 hubRow 的 glassPanel(cornerRadius: 16) 改走 Theme.innerCardRadius，模块列表与目录卡 38px 图标圆角 9、快进预览图圆角 10、进度条预览气泡圆角 8 改走 Theme.smallRadius；其余手写圆角均为热力格 3pt、进度条 2pt、骨架占位 4–6pt 等微图形，不属卡片规格",
+            "播放器玻璃复核通过（无改动）：GlassCapsuleStyle／GlassCircleStyle 是播放器控件专用的薄材质＋细描边＋小阴影（radius 6／y 2）配方，与通用 glassSurface（radius 12／y 6）有意区分；白字平铺 chrome、黑底 toast／亮度音量 HUD、字幕黑底条与 hero 文字阴影均为有意设计，非违规",
+            "动画常数复核通过（无改动）：全仓手写动画字面量只剩 DiscoverView hero 自动轮播 0.45 秒（Theme.swift 注明的唯一例外，慢速轮播交叉淡入）；其余全部走 Theme.animQuick／animStandard／animFade／animChrome；无系统 sensoryFeedback 与手动 Haptics 双震动，缓存清理的 tap＋success 是点按确认与完成两段",
+            "空状态文案复核通过（无改动）：全页空态均走共享 EmptyStateView，加载失败统一「没拉到数据」＋「重新加载」，零结果统一「没有搜到结果」；其余「暂无选集」「暂无简介」「还没有本机备份」均为行内占位文案，不与全页空态冲突",
+            "设置页与 Rex 对照逐项核对通过（无出入）：居中大标题、2×2 玻璃快捷瓷砖、分组标题 Theme.section、分组卡片 GlassCard、行内 32pt 缩进 rexDivider、默认 iOS 开关样式；底栏为悬浮玻璃胶囊＋圆形搜索钮（ContentView floatingBar），紧凑模式仅图标；记备查：历史／下载等密集行仍用扁平 Theme.glass（无覆膜无描边），与 LightGlassCard 并置时偏灰，玻璃配方升级（shadow: false 的 glassPanel）留待用户拍板后再动",
+            "全仓更新日志现 100 条（含本条）、严格降序、无重复，v2.79 置顶",
+        ]),
         Entry(version: "v2.78", title: "性能深挖·冷启打点补齐", lines: [
             "冷启「发现内容」打点补两处静默缺口（真缺口）：①以前只在 trending 落定时记——trending 取失败、但本周热门等行已画出时，内容明明在屏上，打点却永不触发；现任一榜单首落即记（applyList 顶部，守卫仍只记一次）；②TMDB 开着、六个榜单全取不回来时 refresh() 静默 return，首启无缓存用户看诊断只有首帧与线路解析、缺一段像卡住了；现内容至今未出过屏时记一行「发现内容加载失败 · 6 个榜单均未取回」，已出过屏时不记（行内失败态与重试按钮已可见）",
             "冷启三打点回归通过（无改动）：v2.68 补的两条静默日志仍在——无配置时「线路解析失败 · 无可用配置」（ContentView:126）、TMDB 未开时「发现内容未启用（TMDB 未开）」（DiscoverView:126）；首帧／线路解析／发现内容三段均带启动后毫秒（msSinceStart），诊断卡与导出文本共用 timingSummary",

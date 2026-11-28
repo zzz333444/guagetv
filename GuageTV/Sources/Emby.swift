@@ -524,7 +524,7 @@ struct EmbyHomeView: View {
                         .font(.caption2).foregroundStyle(Theme.textDim)
                 }
                 .padding(12)
-                .glassPanel(cornerRadius: 16)
+                .glassPanel(cornerRadius: Theme.innerCardRadius)
             }
             .buttonStyle(.plain)
         }

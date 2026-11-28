@@ -672,6 +672,6 @@ struct MediaHubSection: View {
             Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.textDim)
         }
         .padding(14)
-        .glassPanel(cornerRadius: 16)
+        .glassPanel(cornerRadius: Theme.innerCardRadius)
     }
 }
