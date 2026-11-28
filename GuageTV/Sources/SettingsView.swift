@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.71 · 收官·Rex 差距清单三版"
+    static let buildLabel = "v2.72 · 模块深挖·官方模块回归"
 
     var body: some View {
         NavigationStack {
@@ -1086,6 +1086,11 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.72", title: "模块深挖·官方模块回归", lines: [
+            "官方三模块全量自检回归（沙箱 Node 全真测试，shim 与当前 Modules.swift installShim 逐行一致）：bangumi 5/5 真数据（每日播出 24、近期注目 22、排行榜 47、年度新番 41、分类 47，条数与 11-28 基线一致）；music-demo 7/7 真数据，搜索 0→1 条；rex-tmdb 4 栏真数据（近一月地区剧集／综艺各 40、热门／最新电影各 20），7 栏无密钥报中文「未配置 TMDB 密钥」属预期，片单 0 条系 TMDB 官网 Cloudflare 挑战已知限制；零 FAIL",
+            "Widget API 三条链逐条对源码核实无缺口：① Widget.i18n 顶层实时读 WidgetMetadata.i18n（Modules.swift:1838 起，r5-i18n-test.js 顶层调用与入口调用双 PASS，译文均返回）；② 弹幕按集匹配兜底（2084 起注释、2165 起取集逻辑，r5-danmu-chain-test.js fixed 9/9 PASS：第 5 集拿第 5 集弹幕、有编号仍按号匹配、超范围集号 clamp 到末集）；③ globalParams 变更失效栏目缓存（保存后 load(reset:bypassCache:true) 立即重拉；缓存 key 由合并参数生成、已存全局参数必进 key，改参后旧 key 数据不会被命中）",
+            "修一处过期注释：FWDStore.savedGlobalParams 文档仍写「无设置 UI 写入」，v2.39 全局参数编辑器早已写入，改述为现况；其余三条链代码零改动；全仓更新日志现 93 条（含本条）、严格降序、无重复，v2.72 置顶",
+        ]),
         Entry(version: "v2.71", title: "收官·Rex 差距清单三版", lines: [
             "更新日志核查通过：v2.61–v2.70 逐条对过第十一次通宵计划文件记录，内容对齐；全仓更新日志现 92 条（含本条）、严格降序、无重复，v2.71 置顶；v2.60 定稿时的「81 条」经数对上（81＋v2.61–v2.70 十条＝91，再加本条 92）",
             "版本口径全查通过：buildLabel、project.yml（2.71／271）、更新日志首条三处一致；全仓其余 v2.61–v2.70 字面量只剩版本注释与条目本身；设置页「更新日志」行与关于页「版本」行均从 buildLabel 自动取，不会再落后",

@@ -678,9 +678,9 @@ enum FWDStore {
 
     /// v2.26: user-saved global params (Rex guide rule 1 —
     /// they override caller values, including empty strings).
-    /// The combine layer reads this store; no settings UI
-    /// writes it yet, so it is empty until a later round adds
-    /// the per-module global-params editor.
+    /// The combine layer reads this store; the per-module
+    /// global-params editor (v2.39, FWDGlobalParamsView)
+    /// writes it, and deleting the module clears it.
     static func savedGlobalParams(for recordID: String) -> [String: String] {
         guard let data = UserDefaults.standard.data(forKey: "fwd.savedGlobals.\(recordID)"),
               let dict = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
