@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.79 · UI·Rex 细节核查"
+    static let buildLabel = "v2.80 · 收官·Rex 差距清单四版"
 
     var body: some View {
         NavigationStack {
@@ -1086,6 +1086,13 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.80", title: "收官·Rex 差距清单四版", lines: [
+            "更新日志核查通过：v2.70–v2.79 逐条对过第十二次通宵计划文件记录，内容对齐；全仓更新日志现 101 条（含本条）、严格降序、无重复，v2.80 置顶；v2.71 定稿时的「92 条」经数对上（92＋v2.72–v2.79 八条＝100，再加本条 101）",
+            "版本口径全查通过：buildLabel、project.yml（2.80／280）、更新日志首条三处一致；全仓其余 v2.70–v2.79 字面量只剩版本注释与条目本身；设置页「更新日志」行与关于页「版本」行均从 buildLabel 自动取，不会再落后",
+            "Rex 差距清单四版定稿（结论记计划文件末尾）：三版七项已对齐全部复核，行号随 R3–R10 改动更新——EmbyMovieView（Emby.swift:1439，resumeItem :1478）、catchup 正则（ConfigLoader.swift:176）、首帧分桶（Diagnostics.swift:69／139）、同名同年拆卡与报错中文（SearchView.swift:550／607／1020）、i18n 实时读与弹幕按集兜底（Modules.swift:1840／2084／2165），LiveListParser.swift:42 注释仍是准确现状；v2.72 官方三模块全量回归三条链零缺口；搜索「有响应」tried 口径（v2.75，SearchView.swift:1266）已落实，三版「R6 再写」的待办清账；直播线路级回看兜底（v2.77，LiveView.swift:131）补上三版 catchup 项的残留缺口——三分支统一返 channel.catchupDays",
+            "四版仍欠：无待修缺口。平台限制仍在 10 项（动态封面只标注不播、userId／configId 无标识可注、栏目缓存默认 30 分钟有意偏差、i18n 字面量内仍取不到词典、validate.mjs 静态校验跑不起来、TMDB 片单 0 条系官网 Cloudflare 挑战、字幕 isDefault 字段警告、官方 run-module.mjs 未复跑、M3U catchup-source 逐频道属性未接、音乐模块无原生播放器页）；guide 仍为 0.0.7，未见新版（本地官方模块声明最高 0.0.7，music-demo）",
+            "本轮只做收官修正，不加新功能",
+        ]),
         Entry(version: "v2.79", title: "UI·Rex 细节核查", lines: [
             "玻璃常数全仓扫（v2.69 七处未回退）：卡片圆角只剩 Theme.cardRadius 20／innerCardRadius 16／posterRadius 12／smallRadius 10 四档；本轮修 6 处手写字面量——Emby 服务器切换卡与媒体库 hubRow 的 glassPanel(cornerRadius: 16) 改走 Theme.innerCardRadius，模块列表与目录卡 38px 图标圆角 9、快进预览图圆角 10、进度条预览气泡圆角 8 改走 Theme.smallRadius；其余手写圆角均为热力格 3pt、进度条 2pt、骨架占位 4–6pt 等微图形，不属卡片规格",
             "播放器玻璃复核通过（无改动）：GlassCapsuleStyle／GlassCircleStyle 是播放器控件专用的薄材质＋细描边＋小阴影（radius 6／y 2）配方，与通用 glassSurface（radius 12／y 6）有意区分；白字平铺 chrome、黑底 toast／亮度音量 HUD、字幕黑底条与 hero 文字阴影均为有意设计，非违规",
