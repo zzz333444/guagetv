@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.84 · 搜索深挖·计数口径两修"
+    static let buildLabel = "v2.85 · 发现页深挖·TMDB 两级回退收紧"
 
     var body: some View {
         NavigationStack {
@@ -1086,6 +1086,14 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.85", title: "发现页深挖·TMDB 两级回退收紧", lines: [
+            "TMDB 两级回退收紧（真缺口）：App 侧 getJSON 原先走 URLSession 默认 60 秒超时，配置地址挂起时六个榜单要等满 60 秒才试转发；现主路 12 秒（与模块侧 tmdbResponse 同口径）、转发路 30 秒（Render 冷唤醒约 15 秒）；非 JSON 体（如挑战页）仍落到转发，与之前一致",
+            "测试连接跟上同一链路（v2.76 观察未改，本轮清账）：testConnection 原先只测配置地址，地址死、转发活时报失败而发现页实际能出数据；现先测配置地址（12 秒），不通再测 JarProxy 转发（30 秒），结果写明走的哪条路（「连接成功（经 JarProxy 转发），密钥可用」）；密钥错（401）不重试转发，两路都会是 401",
+            "Hero logo 缓存修一处：/images 取数失败时旧代码也把空串存满 12 小时 TTL，标题美术字要到下次启动才有机会重拉；现只有真正拿到 JSON 才写缓存，真正无 logo 的标题仍缓存空串（不每轮重拉），瞬时失败下次刷新即重试",
+            "Hero 锚点回归核对通过（无改动）：榜单落定即按锚点 id 重算 heroIndex（v2.76）、位移同时重启 6.5 秒自动轮播窗口；手动滑动重置 lastHeroTouch、自动推进不重置，窗口不双算；邻页边缘泄漏无回归（GeometryReader 显式页宽＋.leading 锚点＋scrollTargetLayout，v2.50 根因已修）",
+            "海报 URL 内容寻址缓存回归核对通过（无改动）：磁盘键 SHA256（URL＋尺寸）、150MB 淘汰；TMDB 图变路径必变、新路径即新键，刷新只换上屏 URL；logo 12h TTL 在 TMDB.swift，与发现页缓存新鲜度口径一致",
+            "更新日志现 106 条（含本条）、严格降序、无重复，v2.85 置顶",
+        ]),
         Entry(version: "v2.84", title: "搜索深挖·计数口径两修", lines: [
             "进度计数修一处真缺口：未知类型站嗅探进 py/JS 池后会被再搜一次，旧代码嗅探时已 tick 一次、搜到时又 tick 一次，done 会超过 total（如「已搜 105/100 站」）；现只有不进搜索池的站（嗅不出类型或无搜索池的类型）才在嗅探时 tick，进池的站只在真正搜到时 tick，熔断补数逻辑不变，正常搜完 done 恰好等于 total",
             "分类无响应提示修一处：CMS 的 catTried 旧代码在池子起跑前就写死全数，搜索中途停止时「CMS 类 N 个站全部无响应」会把根本没试过的站也算进去；现按 handleResult 的实际尝试逐个记，与 py/JS/Jar/模块四池同一口径",

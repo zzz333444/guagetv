@@ -89,19 +89,37 @@ enum TMDBClient {
     /// GET a JSON object through the configured base; when that
     /// route does not answer and is not already the forward,
     /// retry once through the forward.
+    /// v2.85: both legs now carry an explicit timeout instead of
+    /// URLSession's 60 s default — a hanging configured base
+    /// (themoviedb.org SYN-blackholed on some networks) used to
+    /// hold every Discover list for a full minute before the
+    /// forward was even tried. Primary 12 s matches the module
+    /// side (tmdbResponse, same two-level chain); the forward
+    /// leg gets 30 s because a cold Render instance needs ~15 s
+    /// to wake. A non-JSON body (e.g. a challenge page) still
+    /// falls through to the forward, as before.
     static func getJSON(_ url: URL) async -> [String: Any]? {
-        if let (data, _) = try? await URLSession.shared.data(from: url),
+        if let data = await fetchData(url, timeout: 12),
            let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             return root
         }
         let text = url.absoluteString
         if !text.hasPrefix(forwardBase), text.hasPrefix(base),
            let altURL = URL(string: forwardBase + text.dropFirst(base.count)),
-           let (data, _) = try? await URLSession.shared.data(from: altURL),
+           let data = await fetchData(altURL, timeout: 30),
            let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             return root
         }
         return nil
+    }
+
+    /// One GET with an explicit request timeout (nil = no answer
+    /// within budget, not a transport error worth surfacing).
+    private static func fetchData(_ url: URL, timeout: TimeInterval) async -> Data? {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = timeout
+        guard let (data, _) = try? await URLSession.shared.data(for: request) else { return nil }
+        return data
     }
 
     private static var apiKey: String {
@@ -292,19 +310,31 @@ enum TMDBClient {
             URLQueryItem(name: "include_image_language", value: "zh,en,null"),
         ]
         var found = ""
+        // v2.85: only cache when /images actually answered — a
+        // transient failure used to cache "" for the full 12 h
+        // TTL, so a title kept its typeset fallback until the
+        // next process launch even though the next refresh could
+        // have fetched its logo. A genuine no-logo answer still
+        // caches "" (same 12 h), so logo-less titles are not
+        // re-fetched on every refresh.
+        var fetched = false
         if let url = comps?.url,
-           let root = await getJSON(url),
-           let logos = root["logos"] as? [[String: Any]], !logos.isEmpty {
-            let picked = logos.first { ($0["iso_639_1"] as? String) == "zh" }
-                ?? logos.first { ($0["iso_639_1"] as? String) == "en" }
-                ?? logos[0]
-            if let path = picked["file_path"] as? String, !path.isEmpty {
-                found = imageURL(path, size: "w500")
+           let root = await getJSON(url) {
+            fetched = true
+            if let logos = root["logos"] as? [[String: Any]], !logos.isEmpty {
+                let picked = logos.first { ($0["iso_639_1"] as? String) == "zh" }
+                    ?? logos.first { ($0["iso_639_1"] as? String) == "en" }
+                    ?? logos[0]
+                if let path = picked["file_path"] as? String, !path.isEmpty {
+                    found = imageURL(path, size: "w500")
+                }
             }
         }
-        logoLock.lock()
-        logoCache[cacheKey] = (found, Date().timeIntervalSince1970)
-        logoLock.unlock()
+        if fetched {
+            logoLock.lock()
+            logoCache[cacheKey] = (found, Date().timeIntervalSince1970)
+            logoLock.unlock()
+        }
         return found
     }
 
@@ -387,17 +417,41 @@ enum TMDBClient {
 
     /// Settings-page probe: the configuration endpoint answers 200
     /// only with a valid key.
+    /// v2.85: the probe used to test only the configured base
+    /// (v2.76 noted the gap and left it) — with a dead base but
+    /// a live forward it reported failure while Discover itself
+    /// worked through the fallback. It now follows the same
+    /// two-level chain as getJSON (12 s on the configured base,
+    /// 30 s on the forward) and says which leg answered, so the
+    /// verdict can no longer contradict the page. The "连接成功"
+    /// prefix is kept: the settings page keys its success haptic
+    /// off it. A 401 (bad key) is not retried through the
+    /// forward — both legs would answer 401.
     static func testConnection() async -> String {
         guard !apiKey.isEmpty else { return "先填 API 密钥" }
         var comps = URLComponents(string: base + "/3/configuration")
         comps?.queryItems = [URLQueryItem(name: "api_key", value: apiKey)]
         guard let url = comps?.url else { return "API 地址不对" }
-        do {
-            let (_, response) = try await URLSession.shared.data(from: url)
-            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if let code = await statusCode(of: url, timeout: 12) {
             return code == 200 ? "连接成功，密钥可用" : "连接失败（HTTP \(code)）"
-        } catch {
-            return "连不上：\(error.localizedDescription)"
         }
+        guard base != forwardBase else { return "连不上：配置地址无响应" }
+        var altComps = URLComponents(string: forwardBase + "/3/configuration")
+        altComps?.queryItems = [URLQueryItem(name: "api_key", value: apiKey)]
+        guard let altURL = altComps?.url else { return "API 地址不对" }
+        if let code = await statusCode(of: altURL, timeout: 30) {
+            return code == 200
+                ? "连接成功（经 JarProxy 转发），密钥可用"
+                : "配置地址不通，转发也失败（HTTP \(code)）"
+        }
+        return "配置地址与 JarProxy 转发均连不上"
+    }
+
+    /// HTTP status of one GET, nil when it does not answer in budget.
+    private static func statusCode(of url: URL, timeout: TimeInterval) async -> Int? {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = timeout
+        guard let (_, response) = try? await URLSession.shared.data(for: request) else { return nil }
+        return (response as? HTTPURLResponse)?.statusCode
     }
 }
