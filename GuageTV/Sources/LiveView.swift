@@ -128,6 +128,13 @@ struct LiveView: View {
     /// v2.56: 无占位符的模板拼不出回看地址（buildURL 必返 nil），
     /// 在此即判为无回看——频道行不再亮「可回看」角标、播放器
     /// 也不出时移钮，点按后才 toast 的旧行为不再出现。
+    /// v2.86: 生效类型优先级：频道级 catchup（频道级未声明时
+    /// 已由 LiveListParser 兜底 #EXTM3U 头部默认值）> 线路级
+    /// catchup.type > shift 合成。线路级 type 此前只解码、从未
+    /// 被读（v2.62 留的缺口）：线路声明 type=shift 但无可用
+    /// source 模板时，现同样合成 ?utc={utc}&lutc={lutc}；
+    /// 线路有 source 模板时仍以模板为准（append/default/
+    /// shift 皆然，模板优先于合成）。
     private func effectiveCatchup(for channel: LiveListParser.Channel) -> (template: String, days: Int?)? {
         if !channel.catchupSource.isEmpty,
            TVBoxConfig.CatchupTemplate.hasPlaceholder(channel.catchupSource) {
@@ -157,6 +164,12 @@ struct LiveView: View {
            TVBoxConfig.CatchupTemplate.hasPlaceholder(source) {
             return (source, channel.catchupDays)
         }
+        // v2.86: 线路级 type=shift 且无可用模板时合成（线路级
+        // type 兜底；频道级 shift 已在上面判过，频道无声明才
+        // 到这；线路有 source 模板时上面已返回，不会被合成盖掉）。
+        if (live.catchup?.type ?? "").trimmingCharacters(in: .whitespaces).lowercased() == "shift" {
+            return ("?utc={utc}&lutc={lutc}", channel.catchupDays)
+        }
         return nil
     }
 
@@ -168,6 +181,11 @@ struct LiveView: View {
         if let source = live.catchup?.source, !source.isEmpty,
            TVBoxConfig.CatchupTemplate.hasPlaceholder(source) {
             return (source, nil)
+        }
+        // v2.86: 与 effectiveCatchup(for:) 同优先级——线路模板
+        // 优先于合成；线路级 type=shift 且无可用模板时合成。
+        if (live.catchup?.type ?? "").trimmingCharacters(in: .whitespaces).lowercased() == "shift" {
+            return ("?utc={utc}&lutc={lutc}", nil)
         }
         return nil
     }

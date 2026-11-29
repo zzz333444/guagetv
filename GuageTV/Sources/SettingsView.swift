@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.85 · 发现页深挖·TMDB 两级回退收紧"
+    static let buildLabel = "v2.86 · 直播深挖·回看类型兜底接完"
 
     var body: some View {
         NavigationStack {
@@ -1086,6 +1086,12 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.86", title: "直播深挖·回看类型兜底接完", lines: [
+            "线路级 catchup.type 落地（v2.62 留的缺口）：配置 lives 条目里的 catchup.type 此前只解码、从未被读，线路声明 type=shift 却没有 source 模板时频道拿不到任何回看入口；现生效类型优先级为频道级 > 线路级 > shift 合成——线路 type=shift 且无可用模板时同样合成 ?utc={utc}&lutc={lutc}（Unix 秒），线路有 source 模板时仍以模板为准（append／default／shift 皆然，模板优先于合成）；频道级 shift 仍优先于线路模板",
+            "#EXTM3U 头部 catchup／catchup-source 默认值接完（v2.62 只接了天数）：头部声明的 catchup／catchup-type 与 catchup-source 现作为全列表默认值，未单独声明的频道按列表级生效；三项优先级与天数同口径——频道级 > 列表级 > 不声明；catchup 与 catchup-type 同义解析、值归一小写，source 三种引号形态都认",
+            "EPG 跨午夜与 XMLTV 分钟精度回归自测通过（镜像脚本 37 项全过，无 Swift 工具链、以 Python 逐字转写逻辑跑用例矩阵）：JSON 节目单 23:30–00:30 结束 +1 天、end==start 同样 +1 天、跨午夜前后 contains() 均真；XMLTV 时间戳秒±时区、分钟±时区四档都解析、分钟档与秒档同分钟对齐、非法串解析失败；「超出回看范围」判定复核——8 天前开播／7 天回看期显示超期、6 天前给回看钮、恰在 7 天起点不算超期、未声明天数永不超期、天数 0 当天即超期（与时移钮隐藏口径一致）",
+            "更新日志现 107 条（含本条）、严格降序、无重复，v2.86 置顶",
+        ]),
         Entry(version: "v2.85", title: "发现页深挖·TMDB 两级回退收紧", lines: [
             "TMDB 两级回退收紧（真缺口）：App 侧 getJSON 原先走 URLSession 默认 60 秒超时，配置地址挂起时六个榜单要等满 60 秒才试转发；现主路 12 秒（与模块侧 tmdbResponse 同口径）、转发路 30 秒（Render 冷唤醒约 15 秒）；非 JSON 体（如挑战页）仍落到转发，与之前一致",
             "测试连接跟上同一链路（v2.76 观察未改，本轮清账）：testConnection 原先只测配置地址，地址死、转发活时报失败而发现页实际能出数据；现先测配置地址（12 秒），不通再测 JarProxy 转发（30 秒），结果写明走的哪条路（「连接成功（经 JarProxy 转发），密钥可用」）；密钥错（401）不重试转发，两路都会是 401",
