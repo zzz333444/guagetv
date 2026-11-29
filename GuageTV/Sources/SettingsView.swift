@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.89 · 配置与线路深挖·自动刷新戳修"
+    static let buildLabel = "v2.90 · 稳定扫荡·备份补搜索记录"
 
     var body: some View {
         NavigationStack {
@@ -1086,6 +1086,14 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.90", title: "稳定扫荡·备份补搜索记录", lines: [
+            "备份白名单补一处真缺口：搜索页最近搜索 searchRecents.v1 从未进过白名单——\"search.\" 前缀只匹配 search. 开头的键，searchRecents.v1 每次备份都被静默丢弃，恢复后搜索历史直接清空；现按精确键补进白名单。v2.70 扫荡时声称「搜索偏好＋最近搜索」已补，实际只补了 search. 族键，本轮全量 109 个 UserDefaults 键逐键核对前缀才揪出；其余 108 键（含 v2.81–v2.89 新增的模块操作、下载 item id、自动刷新在途集合等）全部已覆盖，X-Forward-Skip-Redirect-Probe 是 HTTP 头字典键、不是持久化键",
+            "强制解包全仓再扫（无改动）：try!／as!／显式强制解包仍为零，仅剩 NetFetch.swift 三处 WKNavigation! 协议签名（WKWebView 代理方法约定，改不了）；BackupCrypto 的 $0.baseAddress!（v2.7x 已改 guard）与 DLNA 的 NWEndpoint.Port(rawValue: 1900)!（已改 guard）复核仍为 guard 形态，未回退",
+            "主线程阻塞复核通过（无改动）：全仓无 DispatchQueue.main.sync；四处信号量等待均不在主线程——JS 同步取数在 JS 专用串行队列（reqBlock／Widget.http）、HLS 代理取段在代理后台队列（等待=超时+3）、SMB 分片读在代理线程（60 秒封顶）、本地代理启动 2 秒封顶（SpiderBridge 与 SMB 的 ensureStarted 调用点已在 v2.24 改走后台）；全仓无 Thread.sleep，只剩 Task.sleep 异步等待",
+            "超时口径齐全（无改动）：NetFetch 20／12／25 秒、Jar 15／95／60 秒、TMDB 主路 12 秒／转发 30 秒、模块 tmdb 12 秒、JS 同步取数按模块 timeout＋5 秒封顶、HLS 取段默认 15 秒、SMB 建连 30 秒／分片读 60 秒；Emby 与 TMDB 其余异步请求走 URLSession 默认 60 秒请求超时，无无限等待",
+            "恢复链路复查通过（v2.59／v2.70 口径，无改动）：设置全量写回、配置与模块先清后写（备份外的旧文件删除，不留残线）、恢复后 FWDColumnCache.clearAll（只在备份含模块时跑——无模块则模块未动、无需清）；历史文件按 payload 形状路由到 history-store.json 或 history.json，写错文件即被静默忽略的坑已在 v2.59 修掉；downloads.json 与已下载媒体仍有意不进备份（清单无媒体文件会悬空）",
+            "更新日志现 111 条（含本条）、严格降序、无重复，v2.90 置顶",
+        ]),
         Entry(version: "v2.89", title: "配置与线路深挖·自动刷新戳修", lines: [
             "自动刷新修一处真缺口：刷新戳原来在拉取之前就写上，一次拉取失败（断网、Render 休眠、404）会让该线路 12 小时不再重试，卡片新鲜度还谎称刚刷新过；现只在真正拉到字节后才打戳，失败下次进前台即重试；另补一个在途集合顶替旧戳的防重复拉取作用",
             "自动刷新触发口径补齐：注释写的是「回到前台时」每 12 小时拉一次，实际只在冷启动跑一次——常驻后台几天不杀进程的用户永远等不到刷新；现回到前台也跑一次自带 12 小时门限的检查，门限内直接跳过",

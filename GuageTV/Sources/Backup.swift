@@ -175,6 +175,14 @@ enum BackupStore {
         // media themselves are far too big for a settings backup.
         "drpy.", "haptics.enabled", "hlsAdblock.", "live.",
         "search.", "tabCompact.v1", "watchNotify.enabled",
+        // v2.90: searchRecents.v1 — the search page's recent
+        // searches. The "search." prefix does NOT cover it
+        // ("searchRecents…" has no dot after "search"), so every
+        // backup since search history landed silently dropped the
+        // recents and a restore wiped them. v2.70 claimed search
+        // prefs + recents were covered; the full 109-key audit
+        // in v2.90 caught the miss. Exact key, not a prefix.
+        "searchRecents.v1",
         "downloads.", "downloadResumeData.v1", "diagnostics.",
     ]
 
