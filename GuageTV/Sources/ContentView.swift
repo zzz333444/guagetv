@@ -142,6 +142,12 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background, appLockEnabled { appLocked = true }
+            // v2.89: the 12h auto-refresh was documented as "when
+            // the app comes to the front" but only ran once at cold
+            // launch — an app that lives suspended for days never
+            // re-checked. Re-run the (self-gating) check on every
+            // foreground; entries inside their 12h window no-op.
+            if phase == .active { ConfigLibrary.refreshStaleEntries() }
         }
         .onChange(of: showRecordsTab) { _ in clampTab() }
         .onChange(of: showLibraryTab) { _ in clampTab() }

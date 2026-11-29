@@ -701,25 +701,39 @@ enum ConfigLibrary {
     /// differ, so a dead or hijacked endpoint can never clobber a
     /// working line. Aliases, groups and the active choice are
     /// untouched. Settings → TVBox 配置 →「配置自动更新」gates it.
+    /// v2.89: the refresh stamp used to be written BEFORE the fetch
+    /// even ran, so one failed fetch (offline, a sleeping Render
+    /// instance, 404) blacked the line out for 12h with no retry
+    /// and no signal — and the card's freshness text claimed a
+    /// refresh that never happened. The stamp is now written only
+    /// after a fetch actually returns bytes; an in-flight set
+    /// replaces the old stamp as the duplicate-fetch guard.
+    private static var autoRefreshInflight = Set<String>()
+    private static let autoRefreshLock = NSLock()
+
     static func refreshStaleEntries() {
         guard UserDefaults.standard.object(forKey: "configAutoRefresh") as? Bool ?? true else { return }
         let now = Date().timeIntervalSince1970
-        var stamps = (UserDefaults.standard.dictionary(forKey: refreshStampKey)
-            as? [String: TimeInterval]) ?? [:]
-        var stamped = false
         for entry in entries() {
             guard entry.sourceURL.hasPrefix("http://") || entry.sourceURL.hasPrefix("https://"),
                   let url = URL(string: entry.sourceURL) else { continue }
-            if now - (stamps[entry.id] ?? 0) < 12 * 3600 { continue }
-            stamps[entry.id] = now
-            stamped = true
+            if now - (lastRefreshAt(id: entry.id) ?? 0) < 12 * 3600 { continue }
+            autoRefreshLock.lock()
+            let inserted = autoRefreshInflight.insert(entry.id).inserted
+            autoRefreshLock.unlock()
+            guard inserted else { continue }
             let id = entry.id
             Task.detached(priority: .background) {
+                defer {
+                    autoRefreshLock.lock()
+                    autoRefreshInflight.remove(id)
+                    autoRefreshLock.unlock()
+                }
                 guard let data = try? await NetFetch.dataForConfig(from: url) else { return }
+                stampRefresh(id: id)
                 storeRefreshed(data: data, id: id)
             }
         }
-        if stamped { UserDefaults.standard.set(stamps, forKey: refreshStampKey) }
     }
 
     private static func storeRefreshed(data: Data, id: String) {
