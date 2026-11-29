@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.86 · 直播深挖·回看类型兜底接完"
+    static let buildLabel = "v2.87 · 性能深挖·冷启动与缓存复核"
 
     var body: some View {
         NavigationStack {
@@ -1086,6 +1086,16 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.87", title: "性能深挖·冷启动与缓存复核", lines: [
+            "冷启动检查点回归核对通过（无改动）：任一榜单首落即记「发现内容已出」（applyList 顶部，守卫只记一次；v2.78 已修只在 trending 落定时记的缺口）、缓存画出即记、TMDB 未开记「发现内容未启用（TMDB 未开）」、六榜全挂且内容未出过屏才记「发现内容加载失败 · 6 个榜单均未取回」（已出过屏时行内失败态与重试按钮已可见，不重复记）；无可用配置时记「线路解析失败 · 无可用配置」（v2.68），三段对照齐全",
+            "PosterCache 内存分级与警告阶梯回归核对通过（无改动）：6 GiB 以上 160MB／4 GiB 以上 120MB／其余 48MB；每次内存告警先清缓存再把上限减半（160→80→40→20→12MB 下限，本轮启动内不回升）；设置页缓存页显示的数字就是实际生效的上限（effectiveLimitMB 与 totalCostLimit 同源）；磁盘层 150MB 最旧优先淘汰不受内存告警影响",
+            "图片并行解码回归核对通过（无改动）：decodeOffActor 走 detached utility 任务，解码不再串在 PosterStore 串行执行器上，滚动时多张海报并行解码；兜底路径（UIImage(data:) 懒解码）也在后台线程强制解码成封顶位图，不在主线程首绘时解码；网格 480px／hero 900px／环境光 240px 分级解码上限未变",
+            "py 预热不阻塞配置解析回归核对通过（无改动）：解析启动的同时另起 utility 任务对活动配置文件做原始字节扫描（\".py\"，与 Site.kind 判定同口径、不解码），命中即并行预热，解释器冷启与 700+ 站 JSON 解码重叠；prewarm 只触发一次的守卫在运行时串行队列块内判定＋置位，5 路并发只 boot 一次；invoke 用 queue.sync 排队等在途 boot，不重复 boot；解析完成后的精确判定保留作兜底",
+            "模块栏目缓存落盘回归核对通过（无改动）：set 写文件（atomic，detached utility）＋ get 先内存、后文件、再 legacy blob 三级读；裁剪 30 条／5MB／24h（超龄先删、再删最旧到限额内）；一次性迁移迁完即删旧键；删模块清其栏目缓存、恢复链路清全部；栏目缓存只缓存第 1 页非空结果",
+            "回归自测通过：镜像脚本 r7-perf-regression.py 29 项全过（无 Swift 工具链，以 Python 逐字转写逻辑跑用例矩阵）——内存分档 5 档、降档阶梯 160MB 与 48MB 两档、裁剪边界（超龄／超数／超字节／恰 86400 秒）、打点判定 6 例（trending 首落／非首榜首落／六榜全挂／有缓存全挂／TMDB 未开／六榜全空）",
+            "已知边缘两处，不改：①六个榜单都取回空数组时 refresh 仍记「6 个榜单均未取回」——TMDB 榜单实际恒有数据，空数组只在服务端异常时出现，记失败比静默更利于诊断；②栏目缓存 get 在内存未命中时同步读单个小 JSON 文件（主线程，KB 级），改异步的收益小于改动面",
+            "更新日志现 108 条（含本条）、严格降序、无重复，v2.87 置顶",
+        ]),
         Entry(version: "v2.86", title: "直播深挖·回看类型兜底接完", lines: [
             "线路级 catchup.type 落地（v2.62 留的缺口）：配置 lives 条目里的 catchup.type 此前只解码、从未被读，线路声明 type=shift 却没有 source 模板时频道拿不到任何回看入口；现生效类型优先级为频道级 > 线路级 > shift 合成——线路 type=shift 且无可用模板时同样合成 ?utc={utc}&lutc={lutc}（Unix 秒），线路有 source 模板时仍以模板为准（append／default／shift 皆然，模板优先于合成）；频道级 shift 仍优先于线路模板",
             "#EXTM3U 头部 catchup／catchup-source 默认值接完（v2.62 只接了天数）：头部声明的 catchup／catchup-type 与 catchup-source 现作为全列表默认值，未单独声明的频道按列表级生效；三项优先级与天数同口径——频道级 > 列表级 > 不声明；catchup 与 catchup-type 同义解析、值归一小写，source 三种引号形态都认",
