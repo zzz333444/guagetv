@@ -26,12 +26,16 @@ struct JSSiteBrowseView: View {
     var body: some View {
         Group {
             if let errorText {
-                ScrollView {
-                    Text(errorText)
-                        .font(.footnote.monospaced())
-                        .foregroundStyle(Theme.textDim)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(18)
+                // v2.88: was a bare monospaced dump with no title
+                // and no retry — now the shared load-failure state;
+                // the rule diagnostic stays verbatim in the message,
+                // retry re-runs the existing prepare().
+                VStack {
+                    Spacer()
+                    EmptyStateCopy.loadFailed(message: errorText,
+                                              retry: { Task { await prepare() } })
+                        .padding(.horizontal, 18)
+                    Spacer()
                 }
             } else if loading {
                 // v2.12: bare spinner → poster-grid skeleton.
@@ -196,6 +200,8 @@ struct JSDetailLoaderView: View {
     var parses: [TVBoxConfig.Parse] = []
     @State private var detail: VodDetail?
     @State private var errorText: String?
+    // v2.88: retry for the detail load (see loadDetail below).
+    @State private var reloadNonce = 0
 
     var body: some View {
         Group {
@@ -206,12 +212,15 @@ struct JSDetailLoaderView: View {
                                lineID: ConfigLibrary.activeID() ?? "",
                                siteKey: site.key, siteName: site.name, vodId: item.id))
             } else if let errorText {
-                ScrollView {
-                    Text(errorText)
-                        .font(.footnote.monospaced())
-                        .foregroundStyle(Theme.textDim)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(18)
+                // v2.88: was a bare monospaced dump with no title
+                // and no retry — now the shared load-failure state;
+                // the rule diagnostic stays verbatim in the message.
+                VStack {
+                    Spacer()
+                    EmptyStateCopy.loadFailed(message: errorText,
+                                              retry: { reloadNonce += 1 })
+                        .padding(.horizontal, 18)
+                    Spacer()
                 }
             } else {
                 // v2.12: bare spinner → detail-shaped skeleton.
@@ -231,18 +240,24 @@ struct JSDetailLoaderView: View {
         .animation(Theme.animStandard, value: detail == nil)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AmbientBackground(imageURL: item.pic))
-        .task {
-            do {
-                try await JSBridge.shared.loadRule(reference: ruleRef)
-                let result = try await JSBridge.shared.detail(id: item.id)
-                guard let first = (result["list"] as? [[String: Any]])?.first else {
-                    errorText = "详情为空"
-                    return
-                }
-                detail = CMSClient.mapDetail(first, fallbackID: item.id)
-            } catch {
-                errorText = "详情加载失败：\(error.localizedDescription)"
+        .task(id: reloadNonce) { await loadDetail() }
+    }
+
+    /// v2.88: extracted from the one-shot .task so the failure
+    /// state's "重新加载" can re-run it.
+    private func loadDetail() async {
+        errorText = nil
+        detail = nil
+        do {
+            try await JSBridge.shared.loadRule(reference: ruleRef)
+            let result = try await JSBridge.shared.detail(id: item.id)
+            guard let first = (result["list"] as? [[String: Any]])?.first else {
+                errorText = "详情为空"
+                return
             }
+            detail = CMSClient.mapDetail(first, fallbackID: item.id)
+        } catch {
+            errorText = "详情加载失败：\(error.localizedDescription)"
         }
     }
 

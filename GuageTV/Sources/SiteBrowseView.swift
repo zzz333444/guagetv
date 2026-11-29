@@ -49,7 +49,14 @@ struct DetailLoaderView: View {
     var lineID: String? = nil
     var parses: [TVBoxConfig.Parse] = []
     @State private var detail: VodDetail?
-    @State private var failed = false
+    // v2.88: was a bare `failed` flag showing a fixed "详情加载
+    // 失败，稍后重试" with no cause and no retry — the one
+    // detail loader that never joined the v2.33 empty-state
+    // language. Now the cause is kept and the failure goes
+    // through EmptyStateCopy.loadFailed like every other load
+    // failure; retry bumps the nonce and re-runs the task.
+    @State private var errorText: String?
+    @State private var reloadNonce = 0
 
     var body: some View {
         Group {
@@ -59,12 +66,10 @@ struct DetailLoaderView: View {
                                lineID: lineID ?? ConfigLibrary.activeID() ?? "",
                                siteKey: site.key, siteName: site.name, vodId: item.id),
                            parses: parses)
-            } else if failed {
-                VStack(spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle").font(.title3)
-                    Text("详情加载失败，稍后重试").font(.subheadline)
-                }
-                .foregroundStyle(Theme.textDim)
+            } else if let errorText {
+                EmptyStateCopy.loadFailed(message: errorText,
+                                          retry: { reloadNonce += 1 })
+                    .padding(.horizontal, 18)
             } else {
                 // v2.12: bare spinner → detail-shaped skeleton
                 // (hero + rows), matching what DetailView shows.
@@ -84,10 +89,24 @@ struct DetailLoaderView: View {
         .animation(Theme.animStandard, value: detail == nil)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AmbientBackground(imageURL: item.pic))
-        .task {
-            guard site.kind == .cmsJSON || site.kind == .cmsXML else { failed = true; return }
-            detail = try? await CMSClient(site: site).detail(id: item.id)
-            if detail == nil { failed = true }
+        .task(id: reloadNonce) { await load() }
+    }
+
+    private func load() async {
+        errorText = nil
+        detail = nil
+        guard site.kind == .cmsJSON || site.kind == .cmsXML else {
+            errorText = "该站点类型暂不支持详情页"
+            return
+        }
+        do {
+            guard let loaded = try await CMSClient(site: site).detail(id: item.id) else {
+                errorText = "详情为空"
+                return
+            }
+            detail = loaded
+        } catch {
+            errorText = "详情加载失败：\(error.localizedDescription)"
         }
     }
 }
@@ -299,15 +318,14 @@ struct SiteBrowseView: View {
                 .padding(.bottom, 110)
                 .transition(.opacity)
         } else if let errorText {
+            // v2.88: was a hand-rolled text + white-capsule retry
+            // with the raw "加载失败：…" as the headline — now the
+            // shared load-failure state (title "没拉到数据",
+            // cause in the message, same "重新加载" retry).
             Spacer()
-            VStack(spacing: 12) {
-                Text(errorText).font(.subheadline).foregroundStyle(Theme.textDim)
-                    .multilineTextAlignment(.center).padding(.horizontal, 32)
-                Button("重新加载") { Task { await loadHome() } }
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 18).padding(.vertical, 8)
-                    .background(.white, in: Capsule()).foregroundStyle(.black)
-            }
+            EmptyStateCopy.loadFailed(message: errorText,
+                                      retry: { Task { await loadHome() } })
+                .padding(.horizontal, 18)
             Spacer()
         } else {
             ScrollView(showsIndicators: false) {

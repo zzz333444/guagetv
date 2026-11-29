@@ -337,23 +337,16 @@ struct JarSiteBrowseView: View {
     var body: some View {
         Group {
             if let errorText {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text(errorText)
-                            .font(.footnote.monospaced())
-                            .foregroundStyle(Theme.textDim)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button {
-                            Task { await prepare() }
-                        } label: {
-                            Label("重新加载", systemImage: "arrow.clockwise")
-                                .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 18).padding(.vertical, 9)
-                                .background(Theme.glass, in: Capsule())
-                                .foregroundStyle(Theme.text)
-                        }
-                    }
-                    .padding(18)
+                // v2.88: was the raw diagnostic as the headline
+                // with a hand-rolled glass retry — now the shared
+                // load-failure state; the diagnostic stays verbatim
+                // in the message, retry still re-runs prepare().
+                VStack {
+                    Spacer()
+                    EmptyStateCopy.loadFailed(message: errorText,
+                                              retry: { Task { await prepare() } })
+                        .padding(.horizontal, 18)
+                    Spacer()
                 }
             } else if loading {
                 // v2.21: cold-start spinner fades out when the
@@ -511,23 +504,16 @@ struct JarDetailLoaderView: View {
                                lineID: ConfigLibrary.activeID() ?? "",
                                siteKey: site.key, siteName: site.name, vodId: item.id))
             } else if let errorText {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text(errorText)
-                            .font(.footnote.monospaced())
-                            .foregroundStyle(Theme.textDim)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button {
-                            Task { await loadDetail() }
-                        } label: {
-                            Label("重新加载", systemImage: "arrow.clockwise")
-                                .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 18).padding(.vertical, 9)
-                                .background(Theme.glass, in: Capsule())
-                                .foregroundStyle(Theme.text)
-                        }
-                    }
-                    .padding(18)
+                // v2.88: was the raw diagnostic as the headline
+                // with a hand-rolled glass retry — now the shared
+                // load-failure state; the diagnostic stays verbatim
+                // in the message, retry still re-runs loadDetail().
+                VStack {
+                    Spacer()
+                    EmptyStateCopy.loadFailed(message: errorText,
+                                              retry: { Task { await loadDetail() } })
+                        .padding(.horizontal, 18)
+                    Spacer()
                 }
             } else {
                 // v2.21: same fade as the other detail loaders.

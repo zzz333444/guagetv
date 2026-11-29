@@ -27,12 +27,17 @@ struct PySiteBrowseView: View {
     var body: some View {
         Group {
             if let errorText {
-                ScrollView {
-                    Text(errorText)
-                        .font(.footnote.monospaced())
-                        .foregroundStyle(Theme.textDim)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(18)
+                // v2.88: was a bare monospaced dump with no title
+                // and no retry (go back and re-tap to try again) —
+                // now the shared load-failure state; the spider
+                // diagnostic stays verbatim in the message, retry
+                // re-runs the existing prepare().
+                VStack {
+                    Spacer()
+                    EmptyStateCopy.loadFailed(message: errorText,
+                                              retry: { Task { await prepare() } })
+                        .padding(.horizontal, 18)
+                    Spacer()
                 }
             } else if loading {
                 // v2.12: bare spinner → poster-grid skeleton.
@@ -319,6 +324,8 @@ struct PyDetailLoaderView: View {
     var parses: [TVBoxConfig.Parse] = []
     @State private var detail: VodDetail?
     @State private var errorText: String?
+    // v2.88: retry for the detail load (see loadDetail below).
+    @State private var reloadNonce = 0
 
     var body: some View {
         Group {
@@ -329,12 +336,15 @@ struct PyDetailLoaderView: View {
                                lineID: ConfigLibrary.activeID() ?? "",
                                siteKey: site.key, siteName: site.name, vodId: item.id))
             } else if let errorText {
-                ScrollView {
-                    Text(errorText)
-                        .font(.footnote.monospaced())
-                        .foregroundStyle(Theme.textDim)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(18)
+                // v2.88: was a bare monospaced dump with no title
+                // and no retry — now the shared load-failure state;
+                // the spider diagnostic stays verbatim in the message.
+                VStack {
+                    Spacer()
+                    EmptyStateCopy.loadFailed(message: errorText,
+                                              retry: { reloadNonce += 1 })
+                        .padding(.horizontal, 18)
+                    Spacer()
                 }
             } else {
                 // v2.12: bare spinner → detail-shaped skeleton.
@@ -354,22 +364,28 @@ struct PyDetailLoaderView: View {
         .animation(Theme.animStandard, value: detail == nil)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AmbientBackground(imageURL: item.pic))
-        .task {
-            do {
-                // The bridge holds ONE spider at a time; make sure it
-                // is this site's before asking for detail (search and
-                // history open this loader without browsing first).
-                let path = try await PySiteBrowseView.downloadSpider(for: site)
-                _ = try await SpiderBridge.shared.loadSpider(path: path, extend: site.extJSONString)
-                let result = try await SpiderBridge.shared.detailContent(ids: [item.id])
-                guard let first = (result["list"] as? [[String: Any]])?.first else {
-                    errorText = "详情为空"
-                    return
-                }
-                detail = CMSClient.mapDetail(first, fallbackID: item.id)
-            } catch {
-                errorText = "详情加载失败：\(error.localizedDescription)"
+        .task(id: reloadNonce) { await loadDetail() }
+    }
+
+    /// v2.88: extracted from the one-shot .task so the failure
+    /// state's "重新加载" can re-run it.
+    private func loadDetail() async {
+        errorText = nil
+        detail = nil
+        do {
+            // The bridge holds ONE spider at a time; make sure it
+            // is this site's before asking for detail (search and
+            // history open this loader without browsing first).
+            let path = try await PySiteBrowseView.downloadSpider(for: site)
+            _ = try await SpiderBridge.shared.loadSpider(path: path, extend: site.extJSONString)
+            let result = try await SpiderBridge.shared.detailContent(ids: [item.id])
+            guard let first = (result["list"] as? [[String: Any]])?.first else {
+                errorText = "详情为空"
+                return
             }
+            detail = CMSClient.mapDetail(first, fallbackID: item.id)
+        } catch {
+            errorText = "详情加载失败：\(error.localizedDescription)"
         }
     }
 

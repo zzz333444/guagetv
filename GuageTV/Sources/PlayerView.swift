@@ -681,15 +681,22 @@ struct PlayerView: View {
         HStack(spacing: 0) {
             Color.clear
                 .contentShape(Rectangle())
-                .onTapGesture(count: 2) { Haptics.tap(); seekBy(-seekStep); showSeekToast(delta: -seekStep) }
+                // v2.88: the double-tap seek and the single-tap
+                // chrome toggle used to recognise the same taps
+                // independently — one double-tap fired the single
+                // tap first (chrome flipped + one buzz) and then
+                // the double tap (seek + a second buzz). Exclusive
+                // composition: the single tap only fires once the
+                // double tap has failed, so a double-tap seeks
+                // once, buzzes once, and leaves chrome alone.
+                .gesture(TapGesture(count: 2).onEnded {
+                    Haptics.tap(); seekBy(-seekStep); showSeekToast(delta: -seekStep)
+                }.exclusively(before: TapGesture(count: 1).onEnded { toggleChrome() }))
             Color.clear
                 .contentShape(Rectangle())
-                .onTapGesture(count: 2) { Haptics.tap(); seekBy(seekStep); showSeekToast(delta: seekStep) }
-        }
-        .onTapGesture {
-            Haptics.tap()
-            withAnimation(Theme.animChrome) { showChrome.toggle() }
-            if showChrome { scheduleChromeHide() }
+                .gesture(TapGesture(count: 2).onEnded {
+                    Haptics.tap(); seekBy(seekStep); showSeekToast(delta: seekStep)
+                }.exclusively(before: TapGesture(count: 1).onEnded { toggleChrome() }))
         }
         .simultaneousGesture(
             // v2.05: 8pt minimum distance + a 6pt direction lock
@@ -712,6 +719,14 @@ struct PlayerView: View {
         }) {
             engageBoost()
         }
+    }
+
+    /// v2.88: single-tap chrome toggle, extracted so both
+    /// halves of gestureLayer share the one exclusive tap.
+    private func toggleChrome() {
+        Haptics.tap()
+        withAnimation(Theme.animChrome) { showChrome.toggle() }
+        if showChrome { scheduleChromeHide() }
     }
 
     private func engageBoost() {

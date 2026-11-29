@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.87 · 性能深挖·冷启动与缓存复核"
+    static let buildLabel = "v2.88 · UI·Rex 核查·失败态归一"
 
     var body: some View {
         NavigationStack {
@@ -1086,6 +1086,13 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.88", title: "UI·Rex 核查·失败态归一", lines: [
+            "玻璃常量全仓再扫：骨架行头像占位圆角 9 改走 Theme.smallRadius（与 v2.79 模块图标 9→smallRadius 同口径）；其余手写圆角均为微图形、不属卡片规格，不收编——热力格 3／图例 2／周柱 4、骨架文行 4–6、字幕条 8、统计浮层 6、Emby 进度条 2；快进预览浮卡 18 配不透明深底（视频上可读性配方），不套玻璃；播放器玻璃（控件专用小阴影配方）复核通过无改动；动画字面量仍只剩 Discover hero 自动轮播 0.45 秒唯一例外",
+            "触感复核（真缺口）：双击快进与单击显隐 chrome 原先各自认同一组点按——一次双击先触发单击（chrome 翻一次＋震一次），再触发双击（快进＋又震一次）；现两半区各走双击 exclusive 单击的手势，双击只快进、只震一次、不再误触 chrome，单击显隐延后约 0.3 秒等双击失败（标准做法）；其余点按／长按／拖动逐格震动复核无重复触发——逐格震动只在跨格时震，松手确认震一次且不受逐格开关影响；NavigationLink 行卡的 simultaneousGesture 补震与链接本身不冲突（链接不自带震动）",
+            "空状态／错误态文案归一（真缺口，8 处）：CMS／py／JS／Jar 四路详情加载失败与四路站点列表加载失败此前各写各的——CMS 详情是固定句「详情加载失败，稍后重试」（原因被吞、无重试钮），py／JS 两路列表与详情是等宽诊断文（无标题、无重试钮），Jar 两路是诊断文当标题＋手写玻璃重试钮；现全部走 EmptyStateCopy.loadFailed：标题统一「没拉到数据」、原因进 message、「重新加载」重试；py／JS／Jar 的蜘蛛／规则诊断文本原样保留在 message 里；重试接各自现成重载口（CMS 列表 loadHome、py／JS／Jar 列表 prepare、Jar 详情 loadDetail），CMS／py／JS 详情把一次性 .task 抽成 loadDetail＋reloadNonce 供重试重跑",
+            "复核通过无改动：其余全页空态均走共享 EmptyStateView——本地为空「还没有…」（记录／收藏／下载／追剧／资源库／模块／搜索未配／Emby 空库）、加载失败「没拉到数据」＋「重新加载」、零结果「没有搜到结果」；发现页单行失败仍是行内「这一行没拉到数据」＋行内重试（行级失败不升全页）；行内占位文案「暂无选集」「暂无简介」「还没有本机备份」不与全页空态冲突",
+            "更新日志现 109 条（含本条）、严格降序、无重复，v2.88 置顶",
+        ]),
         Entry(version: "v2.87", title: "性能深挖·冷启动与缓存复核", lines: [
             "冷启动检查点回归核对通过（无改动）：任一榜单首落即记「发现内容已出」（applyList 顶部，守卫只记一次；v2.78 已修只在 trending 落定时记的缺口）、缓存画出即记、TMDB 未开记「发现内容未启用（TMDB 未开）」、六榜全挂且内容未出过屏才记「发现内容加载失败 · 6 个榜单均未取回」（已出过屏时行内失败态与重试按钮已可见，不重复记）；无可用配置时记「线路解析失败 · 无可用配置」（v2.68），三段对照齐全",
             "PosterCache 内存分级与警告阶梯回归核对通过（无改动）：6 GiB 以上 160MB／4 GiB 以上 120MB／其余 48MB；每次内存告警先清缓存再把上限减半（160→80→40→20→12MB 下限，本轮启动内不回升）；设置页缓存页显示的数字就是实际生效的上限（effectiveLimitMB 与 totalCostLimit 同源）；磁盘层 150MB 最旧优先淘汰不受内存告警影响",

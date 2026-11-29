@@ -136,7 +136,7 @@ struct SkeletonRowList: View {
         VStack(spacing: 10) {
             ForEach(0..<count, id: \.self) { _ in
                 HStack(spacing: 12) {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.smallRadius, style: .continuous)
                         .fill(Theme.glass)
                         .frame(width: 38, height: 38)
                     VStack(alignment: .leading, spacing: 6) {
