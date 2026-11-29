@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.81 · 模块深挖·Rex 0.0.9 自定义按钮"
+    static let buildLabel = "v2.82 · 播放器深挖·底部弹幕避让字幕"
 
     var body: some View {
         NavigationStack {
@@ -1086,6 +1086,12 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.82", title: "播放器深挖·底部弹幕避让字幕", lines: [
+            "横滑快进六参数双引擎回归核对通过（无改动）：设置页与播放器内设置 sheet 共用 player.scrub* 六个 AppStorage 键（一屏范围 30%／封顶 600 秒／逐格粗细标准／逐格震动开／原生预览图开／mpv 关键帧跟手开），逐项对过 scrubSpan／scrubTickIfNeeded／scrubMoved／handleDrag／SeekBar 的读用处；4 分钟内短片一律整片映射、逐格步长 2–10 秒×倍率无 0 步长、松手确认震不受逐格震动开关影响；底部进度条拖动同样走 scrubMoved，预览开关双引擎各管各",
+            "后台音频与 PiP 复核通过（无改动）：后台音频模式已开；退出播放页时原生引擎在画中画中继续播（teardown 只在非 PiP 时暂停）、mpv 停表；睡眠定时到期只暂停原生引擎且未开画中画时才释放音频会话（.notifyOthersOnDeactivation 让其他音频恢复）；音频中断恢复只对原生引擎续播，mpv 自管",
+            "弹幕呈现复核：屏蔽词在 DanmakuStore.load 统一过滤，文件／接口／模块三路弹幕都过同一口；弹幕区限高 45% 在画面上部，字幕轨切换（mpv sid／secondary-sid、原生 legible 组）不碰弹幕 store、互不干扰；双字幕文件版双引擎通用、内嵌轨副字幕仅 mpv 有 secondary-sid（原生引擎无此能力，属引擎差异）",
+            "真缺口一处已修：底部固定弹幕（mode 4）原来贴在画面高-110，正好压在字幕区上（主字幕下边距 96、副字幕 148，两行字幕带底衬时顶缘约到高-178）；现改落到高-192，坐在两行字幕之上；更新日志现 103 条（含本条）、严格降序、无重复，v2.82 置顶",
+        ]),
         Entry(version: "v2.81", title: "模块深挖·Rex 0.0.9 自定义按钮", lines: [
             "Rex 模块指南上新 0.0.9（自定义按钮与条目菜单）：本地 skill 由 0.0.7 对照新版 zip 全量 diff，唯一变更即 0.0.9 两项（入口 editActions／条目 actions＋顶层回调 {message, refresh}，按钮依赖引擎 0.0.9）；App 本轮对齐落地：入口 editActions 与条目 actions 解析（缺 functionName 的 action 不显示）、回调走现有 settle 泵（支持 async）、编辑页按钮在全局参数页「模块操作」区、条目长按菜单出 actions，refresh:true 自动重载当前栏目（绕栏目缓存），message 进横幅；guide 原示例 Node 沙箱 12/12 通过（收藏开／关、刷新、async 回调）",
             "官方三模块全量自检回归（沙箱 Node 全真，HARNESS OK、零 FAIL）：bangumi 5/5（21／22／47／41／47，每日播出 21 条较 11-29 基线 24 条为当日排播变化）；music-demo 7/7，搜索 1 条；rex-tmdb 4 栏真数据、7 栏无密钥报中文属预期、片单 0 条系 TMDB 官网 CF 挑战已知限制；tmdb 示例 2 栏 NO-KEY、danmu 示例 FIXTURE",

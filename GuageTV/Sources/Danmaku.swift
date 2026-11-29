@@ -267,9 +267,14 @@ struct DanmakuView: View {
                 drawText(item.text, color: item.color,
                          at: CGPoint(x: x, y: 6), in: &ctx)
             } else if item.mode == 4, age >= 0, age < 4 {
+                // v2.82: 底部固定弹幕原来贴在 height-110，正好压在
+                // 字幕区上（主字幕 bottomPadding 96、副字幕 148，
+                // 两行字幕带底衬时顶缘约到 height-178）。改落到
+                // height-192，坐在两行字幕之上；无字幕时也只是
+                // 略高一点，仍在画面下部。
                 let x = (size.width - estimateWidth(item.text)) / 2
                 drawText(item.text, color: item.color,
-                         at: CGPoint(x: x, y: size.height - 110), in: &ctx)
+                         at: CGPoint(x: x, y: size.height - 192), in: &ctx)
             }
         }
     }
