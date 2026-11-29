@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.82 · 播放器深挖·底部弹幕避让字幕"
+    static let buildLabel = "v2.83 · Emby 深挖·下载按 item id 认片"
 
     var body: some View {
         NavigationStack {
@@ -1086,6 +1086,12 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.83", title: "Emby 深挖·下载按 item id 认片", lines: [
+            "「已下载」徽标改按 Emby item id 认片（v2.74 已知限制清账）：下载清单新增 embyItemID 字段（电影=电影 id、剧集=剧集 id），电影详情页已下载只认同 id 的 done 项，同名不同片不再误标；升级前已下载的老条目无 id，回退片名匹配并在源码注释注明（仅老条目仍有误标可能）",
+            "下载去重改用 item id + 集号（v2.74 已知限制清账）：enqueue 新增 dedupKey（剧集=系列 id:剧集 id、电影=电影 id），去重不再比对带 api_key 的流地址，token 轮换后重复点下载不再建重复任务；DirectStreamUrl 与 fallback 静态直链都带 api_key，两路同被覆盖；URL 只作落盘地址；失败项不算已存在，重试点下载仍建新任务",
+            "v2.74 两处修复回归核对通过（无改动）：电影详情续播读新鲜详情（resumeItem 取 detailItem ?? movie，打开即 itemDetail 重拉服务器当前 PlaybackPositionTicks，列表旧值不再作数）、收藏切换后首页收藏行即时刷新（切换成功发 embyFavoritesChanged 通知，首页只重拉 favorites() 一行，不整页重载）",
+            "更新日志现 104 条（含本条）、严格降序、无重复，v2.83 置顶",
+        ]),
         Entry(version: "v2.82", title: "播放器深挖·底部弹幕避让字幕", lines: [
             "横滑快进六参数双引擎回归核对通过（无改动）：设置页与播放器内设置 sheet 共用 player.scrub* 六个 AppStorage 键（一屏范围 30%／封顶 600 秒／逐格粗细标准／逐格震动开／原生预览图开／mpv 关键帧跟手开），逐项对过 scrubSpan／scrubTickIfNeeded／scrubMoved／handleDrag／SeekBar 的读用处；4 分钟内短片一律整片映射、逐格步长 2–10 秒×倍率无 0 步长、松手确认震不受逐格震动开关影响；底部进度条拖动同样走 scrubMoved，预览开关双引擎各管各",
             "后台音频与 PiP 复核通过（无改动）：后台音频模式已开；退出播放页时原生引擎在画中画中继续播（teardown 只在非 PiP 时暂停）、mpv 停表；睡眠定时到期只暂停原生引擎且未开画中画时才释放音频会话（.notifyOthersOnDeactivation 让其他音频恢复）；音频中断恢复只对原生引擎续播，mpv 自管",

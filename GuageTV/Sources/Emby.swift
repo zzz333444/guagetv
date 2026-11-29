@@ -1292,6 +1292,11 @@ struct EmbySeriesView: View {
     /// vodName grouping on the downloads page as spider lines.
     /// The stream URL comes from PlaybackInfo (direct stream or
     /// static /Videos/.../stream), exactly like playback.
+    /// v2.83: the dedup key is series id + episode item id
+    /// (the episode's own item id identifies the 集 —
+    /// indexNumber can be nil for specials, so the id is
+    /// the stable part); the URL, which carries a rotating
+    /// api_key, no longer takes part in dedup.
     private func episodeDisplayName(_ ep: EmbyClient.Item) -> String {
         ep.indexNumber.map { "第\($0)集" } ?? ep.name
     }
@@ -1312,6 +1317,7 @@ struct EmbySeriesView: View {
             vodName: series.name, episodeName: name,
             pic: EmbyClient.imageURL(itemID: series.id),
             picCacheKey: EmbyClient.imageCacheKey(itemID: series.id),
+            embyItemID: ep.id, dedupKey: "emby:\(series.id):\(ep.id)",
             url: url, header: [:]) else {
             downloadNote = "\(name) 的地址下载不了"
             return
@@ -1359,6 +1365,7 @@ struct EmbySeriesView: View {
                     vodName: series.name, episodeName: episodeDisplayName(ep),
                     pic: EmbyClient.imageURL(itemID: series.id),
                     picCacheKey: EmbyClient.imageCacheKey(itemID: series.id),
+                    embyItemID: ep.id, dedupKey: "emby:\(series.id):\(ep.id)",
                     url: url, header: [:]) else { skipped += 1; continue }
                 // Already done counts toward the batch total and
                 // the finish summary; anything still in flight is
@@ -1497,11 +1504,19 @@ struct EmbyMovieView: View {
     /// carry actions, so this page adds both, on the same
     /// APIs the home favourites row (setFavorite) and the
     /// series page (DownloadManager.enqueue) already use.
-    /// Downloaded = a done DownloadManager item filed under
-    /// this movie's name (vodName == movie.name).
+    /// v2.83: Downloaded = a done DownloadManager item
+    /// carrying this movie's Emby item id. The old title
+    /// match (vodName == movie.name) mislabelled two
+    /// different films sharing a name. Manifest entries
+    /// written before v2.83 have no embyItemID and still
+    /// fall back to the title match — noted here so the
+    /// remaining false-positive window (old entries only)
+    /// is visible instead of silent.
     private var isDownloaded: Bool {
         downloads.items.contains {
-            $0.vodName == movie.name && $0.state == "done"
+            guard $0.state == "done" else { return false }
+            if let id = $0.embyItemID { return id == movie.id }
+            return $0.vodName == movie.name
         }
     }
 
@@ -1723,6 +1738,7 @@ struct EmbyMovieView: View {
             vodName: movie.name, episodeName: movie.name,
             pic: EmbyClient.imageURL(itemID: movie.id),
             picCacheKey: EmbyClient.imageCacheKey(itemID: movie.id),
+            embyItemID: movie.id, dedupKey: "emby:\(movie.id)",
             url: url, header: [:]) else {
             downloadNote = "这个地址下载不了"
             return

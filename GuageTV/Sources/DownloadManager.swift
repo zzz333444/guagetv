@@ -26,6 +26,21 @@ final class DownloadManager: NSObject, ObservableObject {
         /// rotation, the same bug v2.44 fixed for browse pages).
         /// Nil = fall back to the URL, as before.
         var picCacheKey: String? = nil
+        /// v2.83: the Emby item id behind this download
+        /// (movie id, or episode id for series episodes).
+        /// Lets the Emby movie page match "already
+        /// downloaded" by id instead of by title, so two
+        /// different films sharing a name no longer
+        /// mislabel each other. Nil = pre-v2.83 manifest
+        /// entry (or a spider line), which falls back to
+        /// the old title match.
+        var embyItemID: String? = nil
+        /// v2.83: stable dedup key. When set, enqueue dedups
+        /// on this instead of remoteURL — Emby stream URLs
+        /// carry a rotating api_key, so URL dedup silently
+        /// duplicated a download after every token rotation.
+        /// Nil = dedup by URL, as before.
+        var dedupKey: String? = nil
         var remoteURL: String
         var header: [String: String]
         var isHLS: Bool
@@ -288,16 +303,29 @@ final class DownloadManager: NSObject, ObservableObject {
     /// v2.55: returns the queued item (or the existing live one
     /// when the same URL is already in the list) so callers can
     /// track its finish; nil only when the URL is unusable.
+    /// v2.83: when dedupKey is set, "already in the list" is
+    /// judged by that key instead of the URL — Emby stream
+    /// URLs carry a rotating api_key, so the same episode
+    /// re-enqueued after a token rotation used to look like
+    /// a brand-new download. A failed item never counts as
+    /// existing (same rule as the URL path), so a retry
+    /// still creates a fresh item.
     @discardableResult
     func enqueue(vodName: String, episodeName: String, pic: String,
                  picCacheKey: String? = nil,
+                 embyItemID: String? = nil, dedupKey: String? = nil,
                  url remote: String, header: [String: String]) -> Item? {
         guard !remote.isEmpty, URL(string: remote) != nil else { return nil }
-        if let existing = items.first(where: { $0.remoteURL == remote && $0.state != "failed" }) {
+        if let key = dedupKey, !key.isEmpty {
+            if let existing = items.first(where: { $0.dedupKey == key && $0.state != "failed" }) {
+                return existing
+            }
+        } else if let existing = items.first(where: { $0.remoteURL == remote && $0.state != "failed" }) {
             return existing
         }
         let item = Item(id: UUID().uuidString, vodName: vodName, episodeName: episodeName,
-                        pic: pic, picCacheKey: picCacheKey, remoteURL: remote, header: header,
+                        pic: pic, picCacheKey: picCacheKey, embyItemID: embyItemID, dedupKey: dedupKey,
+                        remoteURL: remote, header: header,
                         isHLS: remote.lowercased().contains(".m3u8"))
         items.insert(item, at: 0)
         save()
