@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.80 · 收官·Rex 差距清单四版"
+    static let buildLabel = "v2.81 · 模块深挖·Rex 0.0.9 自定义按钮"
 
     var body: some View {
         NavigationStack {
@@ -1086,6 +1086,12 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.81", title: "模块深挖·Rex 0.0.9 自定义按钮", lines: [
+            "Rex 模块指南上新 0.0.9（自定义按钮与条目菜单）：本地 skill 由 0.0.7 对照新版 zip 全量 diff，唯一变更即 0.0.9 两项（入口 editActions／条目 actions＋顶层回调 {message, refresh}，按钮依赖引擎 0.0.9）；App 本轮对齐落地：入口 editActions 与条目 actions 解析（缺 functionName 的 action 不显示）、回调走现有 settle 泵（支持 async）、编辑页按钮在全局参数页「模块操作」区、条目长按菜单出 actions，refresh:true 自动重载当前栏目（绕栏目缓存），message 进横幅；guide 原示例 Node 沙箱 12/12 通过（收藏开／关、刷新、async 回调）",
+            "官方三模块全量自检回归（沙箱 Node 全真，HARNESS OK、零 FAIL）：bangumi 5/5（21／22／47／41／47，每日播出 21 条较 11-29 基线 24 条为当日排播变化）；music-demo 7/7，搜索 1 条；rex-tmdb 4 栏真数据、7 栏无密钥报中文属预期、片单 0 条系 TMDB 官网 CF 挑战已知限制；tmdb 示例 2 栏 NO-KEY、danmu 示例 FIXTURE",
+            "字幕 isDefault 选轨复核（无改动）：播放器刷新时取 tracks 首个 isDefault、否则首条；多默认轨取模块顺序第一条，确定性规则；初始集与换集共用同一入口",
+            "栏目缓存 TTL 复核：设置页已有档位选择（10 分钟／30 分钟／2 小时／24 小时）与「模块声明优先」说明；本轮补一句默认值口径——默认 30 分钟是 App 求新默认值（指南默认 86400 秒），默认值不动；更新日志现 102 条（含本条）、严格降序、无重复，v2.81 置顶",
+        ]),
         Entry(version: "v2.80", title: "收官·Rex 差距清单四版", lines: [
             "更新日志核查通过：v2.70–v2.79 逐条对过第十二次通宵计划文件记录，内容对齐；全仓更新日志现 101 条（含本条）、严格降序、无重复，v2.80 置顶；v2.71 定稿时的「92 条」经数对上（92＋v2.72–v2.79 八条＝100，再加本条 101）",
             "版本口径全查通过：buildLabel、project.yml（2.80／280）、更新日志首条三处一致；全仓其余 v2.70–v2.79 字面量只剩版本注释与条目本身；设置页「更新日志」行与关于页「版本」行均从 buildLabel 自动取，不会再落后",

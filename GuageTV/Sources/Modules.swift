@@ -102,6 +102,44 @@ struct FWDModuleEntry {
     var subtitle: String = ""
     var iconurl: String = ""
     var cacheDuration: Int = 0
+    /// v2.81 (Rex guide 0.0.9 自定义按钮与条目菜单):
+    /// edit-page buttons declared on the entry. The callback
+    /// is a top-level function in the module script; it gets
+    /// the column params plus `actionId` and may return
+    /// {message, refresh}. Empty = module declares none.
+    var editActions: [FWDModuleAction] = []
+}
+
+/// One guide 0.0.9 custom action ({id, title,
+/// functionName}): `editActions` on a module entry
+/// (edit-page buttons) or `actions` on a returned item
+/// (long-press menu). The callback receives the current
+/// params plus `actionId` (and the item's `itemId` for item
+/// actions); it may be async and may return {message,
+/// refresh}. A missing functionName drops the action —
+/// a button that cannot run must never be shown.
+struct FWDModuleAction: Codable, Hashable {
+    var id: String = ""
+    var title: String = ""
+    var functionName: String = ""
+
+    init(id: String = "", title: String = "", functionName: String = "") {
+        self.id = id
+        self.title = title
+        self.functionName = functionName
+    }
+
+    /// Lenient parse: a malformed entry is dropped, never fatal.
+    static func parse(_ raw: Any?) -> [FWDModuleAction] {
+        (raw as? [[String: Any]] ?? []).compactMap { d in
+            let fn = (d["functionName"] as? String) ?? ""
+            guard !fn.isEmpty else { return nil }
+            return FWDModuleAction(
+                id: (d["id"] as? String) ?? "",
+                title: (d["title"] as? String) ?? "",
+                functionName: fn)
+        }
+    }
 }
 
 /// Hand-rolled Decodable like FWDMeta/FWDParam: fields added
@@ -110,7 +148,7 @@ struct FWDModuleEntry {
 extension FWDModuleEntry: Codable {
     private enum CodingKeys: String, CodingKey {
         case id, title, functionName, type, params
-        case subtitle, iconurl, cacheDuration
+        case subtitle, iconurl, cacheDuration, editActions
     }
 
     init(from decoder: Decoder) throws {
@@ -123,6 +161,7 @@ extension FWDModuleEntry: Codable {
         subtitle = try c.decodeIfPresent(String.self, forKey: .subtitle) ?? ""
         iconurl = try c.decodeIfPresent(String.self, forKey: .iconurl) ?? ""
         cacheDuration = try c.decodeIfPresent(Int.self, forKey: .cacheDuration) ?? 0
+        editActions = try c.decodeIfPresent([FWDModuleAction].self, forKey: .editActions) ?? []
     }
 }
 
@@ -419,6 +458,11 @@ struct FWDItem: Identifiable {
     /// read headers; a direct videoUrl played headerless.
     var customHeaders: [String: String] = [:]
     var externalSubtitles: [FWDSubtitle] = []
+    /// v2.81 (guide 0.0.9): per-item long-press menu actions
+    /// ({id, title, functionName}); empty = module declares
+    /// none. The callback gets saved globals + actionId +
+    /// this item's id and may return {message, refresh}.
+    var actions: [FWDModuleAction] = []
     var episodeItems: [FWDItem] = []
     /// Music / audiobook tracks (guide 0.0.7: clients prefer
     /// valid `tracks`, falling back to `episodeItems`).
@@ -516,6 +560,7 @@ struct FWDItem: Identifiable {
             for (k, v) in dict { customHeaders[k] = String(describing: v) }
         }
         externalSubtitles = (d["externalSubtitles"] as? [[String: Any]] ?? []).map(FWDSubtitle.init)
+        actions = FWDModuleAction.parse(d["actions"])
         episodeItems = (d["episodeItems"] as? [[String: Any]] ?? []).map(FWDItem.init)
         tracks = (d["tracks"] as? [[String: Any]] ?? []).map(FWDItem.init)
         albumMotionArtwork = str("albumMotionArtwork")
@@ -578,6 +623,7 @@ struct FWDItem: Identifiable {
         if out.childItems.isEmpty { out.childItems = d.childItems }
         if out.peoples.isEmpty { out.peoples = d.peoples }
         if out.externalSubtitles.isEmpty { out.externalSubtitles = d.externalSubtitles }
+        if out.actions.isEmpty { out.actions = d.actions }
         for (k, v) in d.customHeaders where out.customHeaders[k] == nil { out.customHeaders[k] = v }
         if !d.id.isEmpty, (out.id.isEmpty || out.id == out.link) { out.id = d.id }
         return out
@@ -1318,6 +1364,13 @@ final class FWDRuntime {
             if let cd = m["cacheDuration"], !isNum(cd), !(cd is String) {
                 warnings.append("\(label) 的 cacheDuration：应为秒数。改法：改成 cacheDuration: 86400 这类数字。")
             }
+            // v2.81 (guide 0.0.9): an editAction without a
+            // functionName can never run — warn, don't block.
+            for a in (m["editActions"] as? [[String: Any]] ?? []) {
+                if (a["functionName"] as? String ?? "").isEmpty {
+                    warnings.append("\(label) 的 editActions「\(a["title"] as? String ?? a["id"] as? String ?? "")」：缺少 functionName。改法：补 functionName: \"…\"，指向文件里的顶层函数。")
+                }
+            }
             checkParams(m["params"], where: "\(label)")
         }
         if let search = raw["search"] as? [String: Any] {
@@ -1543,6 +1596,8 @@ final class FWDRuntime {
             } else if let s = m["cacheDuration"] as? String, let n = Int(s) {
                 entry.cacheDuration = max(0, n)
             }
+            // v2.81 (guide 0.0.9): edit-page buttons on the entry.
+            entry.editActions = FWDModuleAction.parse(m["editActions"])
             return entry
         }
         if let search = raw["search"] as? [String: Any] {
@@ -2472,7 +2527,7 @@ struct ModulesView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    Text("模块声明了缓存时长时以模块为准；否则按这里的时长缓存栏目第 1 页。")
+                    Text("模块声明了缓存时长时以模块为准；否则按这里的时长缓存栏目第 1 页。默认 30 分钟是 App 的求新默认值（Rex 指南默认 86400 秒／24 小时）；模块声明优先，默认值不动。")
                         .font(.caption2)
                         .foregroundStyle(Theme.textDim)
                 }
@@ -3121,6 +3176,9 @@ struct FWDWidgetView: View {
     /// persisted them since v2.26; this is the first UI that
     /// writes them. Shown only when the module declares any.
     @State private var showGlobalParams = false
+    /// v2.81 (guide 0.0.9): last custom-action result, shown
+    /// as a dismissible banner above the grid; nil = none.
+    @State private var actionNote: String?
     /// v2.19: the keyword of the last search, so the error
     /// banner's retry re-runs the SEARCH instead of reloading
     /// the column (the old retry called load(reset:) and the
@@ -3179,7 +3237,11 @@ struct FWDWidgetView: View {
         .toolbar {
             // v2.39: global-params editor — only when the module
             // declares globalParams (e.g. danmu.js's `server`).
-            if !meta.globalParams.isEmpty {
+            // v2.81: also when the current column declares
+            // editActions — the sheet is the guide's edit page,
+            // and its "模块操作" section is the only place
+            // those buttons live.
+            if !meta.globalParams.isEmpty || !(currentModule?.editActions.isEmpty ?? true) {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
                         Haptics.tap()
@@ -3191,7 +3253,8 @@ struct FWDWidgetView: View {
             }
         }
         .sheet(isPresented: $showGlobalParams) {
-            FWDGlobalParamsView(record: record) {
+            FWDGlobalParamsView(record: record, entry: currentModule,
+                                runAction: { action in await runModuleAction(action) }) {
                 Task { await load(reset: true, bypassCache: true) }
             }
         }
@@ -3273,6 +3336,27 @@ struct FWDWidgetView: View {
                         Button("重新加载") {
                             Haptics.tap()
                             Task { await retryCurrent() }
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                    }
+                    .padding(10)
+                    .background(Theme.glass, in: RoundedRectangle(cornerRadius: Theme.smallRadius))
+                }
+                // v2.81 (guide 0.0.9): a custom action's returned
+                // message stays visible until dismissed; a
+                // refresh:true result already reloaded the column.
+                if let actionNote {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.circle")
+                            .foregroundStyle(Theme.accent)
+                        Text(actionNote)
+                            .font(.caption).foregroundStyle(Theme.textDim)
+                            .lineLimit(2)
+                        Spacer()
+                        Button("关闭") {
+                            Haptics.tap()
+                            self.actionNote = nil
                         }
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Theme.accent)
@@ -3420,6 +3504,26 @@ struct FWDWidgetView: View {
                     }
                 }
                 .buttonStyle(.plain)
+                // v2.81 (guide 0.0.9): the item's own long-press
+                // menu — only when the module declared actions
+                // on this item; tap still opens as before.
+                .contextMenu {
+                    if !item.actions.isEmpty {
+                        ForEach(item.actions.indices, id: \.self) { idx in
+                            let action = item.actions[idx]
+                            Button {
+                                Haptics.tap()
+                                Task {
+                                    let (message, _) = await runModuleAction(action, item: item)
+                                    if let message { actionNote = message }
+                                }
+                            } label: {
+                                Label(meta.localized(action.title.isEmpty ? action.id : action.title),
+                                      systemImage: "bolt")
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -3466,6 +3570,55 @@ struct FWDWidgetView: View {
             return (i, param)
         }
         return nil
+    }
+
+    /// v2.81 (guide 0.0.9): invoke one custom action and apply
+    /// its result. Edit actions get the current column params
+    /// (caller → saved globals → defaults, same combiner as a
+    /// column load) plus `actionId`; item actions get the saved
+    /// globals plus `actionId` and the item's original `itemId`
+    /// — both as strings, per the guide (the callback reads
+    /// them as strings). The callback may be async; the
+    /// existing settle pump handles it like any entry call.
+    /// Returns (message, refresh): a non-nil message is shown
+    /// by the caller, refresh:true reloads this column now
+    /// (bypassing the column cache, so a toggle is visible at
+    /// once). A missing function never reaches here — the
+    /// parser drops it — so a failure here is a real runtime
+    /// error, surfaced as the message instead of a crash.
+    private func runModuleAction(_ action: FWDModuleAction,
+                                 item: FWDItem? = nil) async -> (String?, Bool) {
+        guard let module = currentModule,
+              let source = FWDStore.source(for: record) else {
+            return ("模块未就绪", false)
+        }
+        var params: [String: Any]
+        if let item {
+            var p: [String: Any] = [:]
+            for (k, v) in FWDStore.savedGlobalParams(for: record.id) { p[k] = v }
+            p["actionId"] = action.id
+            p["itemId"] = item.id
+            params = p
+        } else {
+            params = buildParams(for: module, page: page)
+            params["actionId"] = action.id
+        }
+        do {
+            let result = try await FWDRuntime(widgetID: record.id)
+                .call(function: action.functionName,
+                      params: params,
+                      source: source,
+                      context: FWDRuntime.callContext(
+                        moduleTitle: meta.localized(meta.title.isEmpty ? record.id : meta.title),
+                        action: "操作「\(meta.localized(action.title.isEmpty ? action.id : action.title))」"))
+            let dict = result as? [String: Any]
+            let message = dict?["message"] as? String
+            let refresh = (dict?["refresh"] as? Bool) ?? false
+            if refresh { await load(reset: true, bypassCache: true) }
+            return (message, refresh)
+        } catch {
+            return ("操作失败：\(error.localizedDescription)", false)
+        }
     }
 
     private func buildParams(for module: FWDModuleEntry, page: Int) -> [String: Any] {
@@ -3639,15 +3792,65 @@ struct FWDWidgetView: View {
 /// UI here produces).
 struct FWDGlobalParamsView: View {
     let record: FWDRecord
+    /// v2.81 (guide 0.0.9): the column whose editActions are
+    /// shown in the "模块操作" section; nil = no edit page
+    /// buttons (e.g. a module with no list columns open).
+    var entry: FWDModuleEntry? = nil
+    /// v2.81: runs one edit action, returning its (message,
+    /// refresh). The parent reloads the column on refresh; the
+    /// message is shown inside this sheet (the parent's banner
+    /// sits behind the sheet and would not be seen).
+    var runAction: ((FWDModuleAction) async -> (String?, Bool))? = nil
     var onSaved: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @State private var values: [String: String] = [:]
+    /// v2.81: last edit-action message shown in the section
+    /// footer; nil = the static hint.
+    @State private var actionNote: String?
+    /// v2.81: functionName of the action currently running
+    /// (spinner on its row); actions are one at a time per tap.
+    @State private var runningAction: String?
 
     private var meta: FWDMeta { record.meta }
 
     var body: some View {
         NavigationStack {
             List {
+                // v2.81 (guide 0.0.9): the guide's edit-page
+                // buttons live above the params, on the same
+                // sheet — this IS the module's edit page.
+                if let entry, !entry.editActions.isEmpty {
+                    Section {
+                        ForEach(entry.editActions.indices, id: \.self) { idx in
+                            let action = entry.editActions[idx]
+                            Button {
+                                Haptics.tap()
+                                Task {
+                                    runningAction = action.functionName
+                                    let (message, _) = await runAction?(action) ?? (nil, false)
+                                    runningAction = nil
+                                    actionNote = message
+                                }
+                            } label: {
+                                HStack {
+                                    Text(meta.localized(action.title.isEmpty ? action.id : action.title))
+                                        .font(.subheadline)
+                                        .foregroundStyle(Theme.text)
+                                    Spacer()
+                                    if runningAction == action.functionName {
+                                        ProgressView().tint(Theme.text)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(runningAction != nil)
+                        }
+                    } header: {
+                        Text("模块操作")
+                    } footer: {
+                        Text(actionNote ?? "点按执行模块自定义操作；要求刷新时当前栏目自动重载。")
+                    }
+                }
                 Section {
                     ForEach(meta.globalParams, id: \.name) { param in
                         VStack(alignment: .leading, spacing: 6) {
@@ -3683,7 +3886,10 @@ struct FWDGlobalParamsView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(AmbientBackground(imageURL: nil))
-            .navigationTitle("全局参数")
+            // v2.81: a module with editActions but no
+            // globalParams opens this sheet for the actions
+            // alone — title it for what it shows.
+            .navigationTitle(meta.globalParams.isEmpty ? "模块操作" : "全局参数")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
