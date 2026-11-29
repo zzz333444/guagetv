@@ -1299,7 +1299,6 @@ struct SearchView: View {
         // still stream in as each site answers (results = out per
         // arrival), so the first hits reach the screen just as fast.
         let cms = cmsSites
-        catTried["CMS"] = cms.count
         var errorSamples: [String] = []
         await withTaskGroup(of: (TVBoxConfig.Site, Result<[VodItem], Error>?).self) { group in
             /// Main-actor isolated: it touches @State (results /
@@ -1311,7 +1310,12 @@ struct SearchView: View {
                 // v2.75：每一次 handleResult 对应一次实际尝试
                 // （成功／失败／12 秒超时都算试过），tried 在
                 // 此处记；responded 只在收到回答时记。
+                // v2.84：catTried 同样按实际尝试记——旧代码在
+                // 池子起跑前就把 CMS 全数写死，搜索中途停止
+                // 时「CMS 类 N 个站全部无响应」会把根本没试
+                // 过的站也算进去。
                 tried += 1
+                catTried["CMS", default: 0] += 1
                 switch raced {
                 case .success(let items):
                     responded += 1
@@ -1363,9 +1367,14 @@ struct SearchView: View {
         // site cost up to 6 s before any py/JS search could start,
         // and a config with several of them stalled the whole run
         // for close to a minute. Sniff up to 6 at a time now (same
-        // bounded pattern as the CMS phase); each answer still
-        // ticks the progress counters, and pool appends stay on the
-        // main actor — the group only returns (site, kind) pairs.
+        // bounded pattern as the CMS phase); pool appends stay on
+        // the main actor — the group only returns (site, kind)
+        // pairs. v2.84: a sniffed site that joins a pool is
+        // ticked when it is actually searched, NOT here — ticking
+        // here too counted it twice and pushed done past total
+        // (e.g. "已搜 105/100 站"). Only sites that go no
+        // further (unidentified, or a kind with no search pool)
+        // tick at sniff time.
         if !Task.isCancelled {
             phasePrefix = "正在识别站点类型"
             await withTaskGroup(of: (TVBoxConfig.Site, TVBoxConfig.Site.Kind?).self) { group in
@@ -1378,24 +1387,26 @@ struct SearchView: View {
                     }
                     pending += 1
                     if pending >= 6, let next = await group.next() {
+                        var joinedPool = false
                         if let kind = next.1 {
                             probedKinds[next.0.key] = kind
-                            if kind == .spiderPY { pyPool.append(next.0) }
-                            else if kind == .spiderJS { jsPool.append(next.0) }
+                            if kind == .spiderPY { pyPool.append(next.0); joinedPool = true }
+                            else if kind == .spiderJS { jsPool.append(next.0); joinedPool = true }
                         }
                         pending -= 1
-                        tick()
+                        if !joinedPool { tick() }
                     }
                 }
                 if Task.isCancelled { group.cancelAll() }
                 for await next in group {
                     if Task.isCancelled { group.cancelAll(); break }
+                    var joinedPool = false
                     if let kind = next.1 {
                         probedKinds[next.0.key] = kind
-                        if kind == .spiderPY { pyPool.append(next.0) }
-                        else if kind == .spiderJS { jsPool.append(next.0) }
+                        if kind == .spiderPY { pyPool.append(next.0); joinedPool = true }
+                        else if kind == .spiderJS { jsPool.append(next.0); joinedPool = true }
                     }
-                    tick()
+                    if !joinedPool { tick() }
                 }
             }
         }

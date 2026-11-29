@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.83 · Emby 深挖·下载按 item id 认片"
+    static let buildLabel = "v2.84 · 搜索深挖·计数口径两修"
 
     var body: some View {
         NavigationStack {
@@ -1086,6 +1086,15 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.84", title: "搜索深挖·计数口径两修", lines: [
+            "进度计数修一处真缺口：未知类型站嗅探进 py/JS 池后会被再搜一次，旧代码嗅探时已 tick 一次、搜到时又 tick 一次，done 会超过 total（如「已搜 105/100 站」）；现只有不进搜索池的站（嗅不出类型或无搜索池的类型）才在嗅探时 tick，进池的站只在真正搜到时 tick，熔断补数逻辑不变，正常搜完 done 恰好等于 total",
+            "分类无响应提示修一处：CMS 的 catTried 旧代码在池子起跑前就写死全数，搜索中途停止时「CMS 类 N 个站全部无响应」会把根本没试过的站也算进去；现按 handleResult 的实际尝试逐个记，与 py/JS/Jar/模块四池同一口径",
+            "v2.75 计数口径回归核对通过（无改动）：底部汇总「试了 N · 有响应 M · 未试 S」与 Diagnostics.log 同组数字（tried/responded/skipped/hits 同批变量）；熔断跳过的站只进「未试」（break 在 tried 自增之前）；嗅探本身不算一次搜索尝试；已停止时不单列未试",
+            "年份归一化（v2.54）与同名同年拆卡（v2.64）回归自测通过：镜像脚本 38 项全过——「2024」「2024年」「2024-01-01」归一为同一合并键、不同年份仍拆卡；类型表「喜剧」「纪录片」「动画片」「短剧」「综艺」等含糊项一律 unknown 不拆分，「电影,电视剧」复合串两边都沾也判含糊（无 Swift 工具链，以 Python 逐字转写逻辑跑用例矩阵）",
+            "模块组手动折叠存活（v2.54）回归核对通过（无改动）：新模块组到达时只把新组 id 插进 collapsedModules，旧的手动折叠状态不被重算；collapsedModules 只在新一轮搜索开始时清空",
+            "超时汇总行文案复核通过（无改动）：「超时/失败」名单只含实际试过的来源（熔断跳过与未识别类型从不进 errorSamples）；CMS 真超时标「12 秒超时」、失败标 shortError 的中文原因；py/JS/Jar/模块标「N 秒超时或失败」（hardTimeout 归零与搜索函数返回 nil 都属此口），不把熔断/未试混进超时",
+            "更新日志现 105 条（含本条）、严格降序、无重复，v2.84 置顶",
+        ]),
         Entry(version: "v2.83", title: "Emby 深挖·下载按 item id 认片", lines: [
             "「已下载」徽标改按 Emby item id 认片（v2.74 已知限制清账）：下载清单新增 embyItemID 字段（电影=电影 id、剧集=剧集 id），电影详情页已下载只认同 id 的 done 项，同名不同片不再误标；升级前已下载的老条目无 id，回退片名匹配并在源码注释注明（仅老条目仍有误标可能）",
             "下载去重改用 item id + 集号（v2.74 已知限制清账）：enqueue 新增 dedupKey（剧集=系列 id:剧集 id、电影=电影 id），去重不再比对带 api_key 的流地址，token 轮换后重复点下载不再建重复任务；DirectStreamUrl 与 fallback 静态直链都带 api_key，两路同被覆盖；URL 只作落盘地址；失败项不算已存在，重试点下载仍建新任务",
