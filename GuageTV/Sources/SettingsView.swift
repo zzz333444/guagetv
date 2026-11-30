@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.90 · 稳定扫荡·备份补搜索记录"
+    static let buildLabel = "v2.91 · 收官·Rex 差距清单五版"
 
     var body: some View {
         NavigationStack {
@@ -1086,6 +1086,11 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.91", title: "收官·Rex 差距清单五版", lines: [
+            "第十三次通宵收官（补做昨夜未赶上的 R11）：更新日志 v2.81–v2.90 逐条对第十三次通宵计划文件核对通过，全表严格降序、无重复；版本口径三处（buildLabel、project.yml、更新日志首条）一致；本版只做收官修正，不加新功能",
+            "Rex 对齐差距清单五版定稿（写入通宵计划文件末尾）：官方 guide 已更新到 0.0.9，唯一变更（模块自定义按钮与条目菜单）已在 v2.81 对齐落地；v2.86 接完 M3U 列表级 catchup／catchup-source 默认值与线路级 catchup type 后，原平台限制「列表级默认值未接」解除，收窄为逐频道 catchup-source 属性未接；栏目缓存 TTL 偏差与字幕 isDefault 选轨口径已在 v2.81 复核并补说明；其余平台限制逐项复核仍在",
+            "更新日志现 112 条（含本条）、严格降序、无重复，v2.91 置顶",
+        ]),
         Entry(version: "v2.90", title: "稳定扫荡·备份补搜索记录", lines: [
             "备份白名单补一处真缺口：搜索页最近搜索 searchRecents.v1 从未进过白名单——\"search.\" 前缀只匹配 search. 开头的键，searchRecents.v1 每次备份都被静默丢弃，恢复后搜索历史直接清空；现按精确键补进白名单。v2.70 扫荡时声称「搜索偏好＋最近搜索」已补，实际只补了 search. 族键，本轮全量 109 个 UserDefaults 键逐键核对前缀才揪出；其余 108 键（含 v2.81–v2.89 新增的模块操作、下载 item id、自动刷新在途集合等）全部已覆盖，X-Forward-Skip-Redirect-Probe 是 HTTP 头字典键、不是持久化键",
             "强制解包全仓再扫（无改动）：try!／as!／显式强制解包仍为零，仅剩 NetFetch.swift 三处 WKNavigation! 协议签名（WKWebView 代理方法约定，改不了）；BackupCrypto 的 $0.baseAddress!（v2.7x 已改 guard）与 DLNA 的 NWEndpoint.Port(rawValue: 1900)!（已改 guard）复核仍为 guard 形态，未回退",
