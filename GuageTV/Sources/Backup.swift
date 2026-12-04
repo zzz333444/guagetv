@@ -184,6 +184,10 @@ enum BackupStore {
         // in v2.90 caught the miss. Exact key, not a prefix.
         "searchRecents.v1",
         "downloads.", "downloadResumeData.v1", "diagnostics.",
+        // v2.92: glass material preset + Trakt configuration
+        // (Client ID is the user's own, same standing as the
+        // other service credentials above).
+        "theme.glassPreset", "trakt.",
     ]
 
     private static func supportDir() -> URL {

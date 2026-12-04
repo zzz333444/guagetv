@@ -25,11 +25,60 @@ enum Theme {
     /// inactive rim stays Theme.glassStroke everywhere.
     static let glassStrokeStrong = dyn(dark: UIColor.white.withAlphaComponent(0.45),
                                        light: UIColor.black.withAlphaComponent(0.45))
+    /// Glass material presets (v2.92, inspired by BP-PLAYER (MIT)
+    /// Theme.java's liquid/frost/monet/cinema presets): one UserDefaults
+    /// key drives the rim light, tint wash and the prismatic edge below.
+    /// Default liquid = the pre-v2.92 Rex recipe, unchanged.
+    enum GlassPreset: String {
+        case liquid, frost, monet, cinema
+    }
+
+    static var glassPreset: GlassPreset {
+        GlassPreset(rawValue: UserDefaults.standard.string(forKey: "theme.glassPreset") ?? "liquid") ?? .liquid
+    }
+
     /// Gradient rim light for the Rex glass recipe: bright at the
     /// top edge, fading downwards — like light catching real glass.
-    static let glassEdge = LinearGradient(
-        colors: [Color.white.opacity(0.38), Color.white.opacity(0.08)],
-        startPoint: .top, endPoint: .bottom)
+    /// Per preset (v2.92): frost diffuses it, monet tints it with the
+    /// accent, cinema warms and dims it.
+    static var glassEdge: LinearGradient {
+        switch glassPreset {
+        case .liquid:
+            return LinearGradient(
+                colors: [Color.white.opacity(0.38), Color.white.opacity(0.08)],
+                startPoint: .top, endPoint: .bottom)
+        case .frost:
+            return LinearGradient(
+                colors: [Color.white.opacity(0.22), Color.white.opacity(0.05)],
+                startPoint: .top, endPoint: .bottom)
+        case .monet:
+            return LinearGradient(
+                colors: [accent.opacity(0.35), accent.opacity(0.08)],
+                startPoint: .top, endPoint: .bottom)
+        case .cinema:
+            return LinearGradient(
+                colors: [Color(red: 1.0, green: 0.85, blue: 0.55).opacity(0.28),
+                         Color(red: 1.0, green: 0.85, blue: 0.55).opacity(0.04)],
+                startPoint: .top, endPoint: .bottom)
+        }
+    }
+
+    /// Prismatic edge (v2.92, inspired by BP-PLAYER (MIT) Glass.java's
+    /// spectral edge / chroma): a faint cyan→violet diagonal rim that
+    /// approximates liquid-glass dispersion on top of the rim light.
+    /// Liquid preset only — every other preset returns clear colours
+    /// so the overlay in glassSurface paints nothing.
+    static var glassChroma: LinearGradient {
+        guard glassPreset == .liquid else {
+            return LinearGradient(colors: [.clear, .clear],
+                                  startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+        return LinearGradient(
+            colors: [Color(red: 0.55, green: 0.90, blue: 1.0).opacity(0.20),
+                     Color.clear,
+                     Color(red: 0.75, green: 0.60, blue: 1.0).opacity(0.20)],
+            startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
     static let text = dyn(dark: .white, light: UIColor(red: 0.07, green: 0.07, blue: 0.10, alpha: 1))
     static let textDim = dyn(dark: UIColor.white.withAlphaComponent(0.55),
                              light: UIColor.black.withAlphaComponent(0.55))
@@ -71,8 +120,16 @@ enum Theme {
     static let animChrome = Animation.easeInOut(duration: 0.25)
     /// Tint wash over the translucent fill — the Library's
     /// LightGlassCard recipe; flat Theme.glass alone reads as a
-    /// plain grey block next to it.
-    static let cardTint = Color.white.opacity(0.05)
+    /// plain grey block next to it. Per glass preset (v2.92):
+    /// frost is milkier, monet borrows the accent, cinema warms it.
+    static var cardTint: Color {
+        switch glassPreset {
+        case .liquid: return Color.white.opacity(0.05)
+        case .frost: return Color.white.opacity(0.09)
+        case .monet: return accent.opacity(0.06)
+        case .cinema: return Color(red: 1.0, green: 0.90, blue: 0.70).opacity(0.04)
+        }
+    }
 }
 
 /// Blurred, darkened artwork glow that tints the whole screen (Rex's
@@ -177,6 +234,9 @@ extension View {
             .background(Color.white.opacity(0.07), in: shape)
             .background(.ultraThinMaterial, in: shape)
             .overlay(shape.strokeBorder(Theme.glassEdge, lineWidth: 1))
+            // v2.92: prismatic dispersion rim above the rim light
+            // (liquid preset only; clear gradient otherwise).
+            .overlay(shape.strokeBorder(Theme.glassChroma, lineWidth: 1))
             .shadow(color: shadow ? .black.opacity(0.25) : .clear, radius: shadow ? 12 : 0, x: 0, y: shadow ? 6 : 0)
     }
 

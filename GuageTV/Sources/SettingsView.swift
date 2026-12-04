@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.91 · 收官·Rex 差距清单五版"
+    static let buildLabel = "v2.92 · 学 BP·液态玻璃与 Emby 预选"
 
     var body: some View {
         NavigationStack {
@@ -109,6 +109,11 @@ struct SettingsView: View {
                         rexDivider()
                         linkRow(icon: "square.grid.2x2", title: "模块") {
                             ModulesView()
+                        }
+                        rexDivider()
+                        linkRow(icon: "checkmark.seal", title: "Trakt 同步",
+                                value: TraktSync.configured ? "已配置" : "未配置") {
+                            TraktSettingsView()
                         }
                     }
 
@@ -1026,6 +1031,8 @@ struct DocumentPicker: UIViewControllerRepresentable {
 /// the player itself always stays dark).
 struct AppearanceSettingsView: View {
     @AppStorage("themeMode.v1") private var themeMode = "dark"
+    /// v2.92: glass material preset (inspired by BP-PLAYER (MIT)).
+    @AppStorage("theme.glassPreset") private var glassPreset = "liquid"
     @AppStorage("tabShowRecords") private var showRecordsTab = true
     @AppStorage("tabShowLibrary") private var showLibraryTab = true
     @AppStorage("tabCompact.v1") private var compactTab = false
@@ -1044,6 +1051,20 @@ struct AppearanceSettingsView: View {
                     }
                     .pickerStyle(.segmented)
                     Text("播放器始终用深色，不受这里影响。")
+                        .font(.footnote).foregroundStyle(Theme.textDim)
+                }
+            }
+            GlassCard {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("玻璃材质").font(.headline).foregroundStyle(Theme.text)
+                    Picker("材质", selection: $glassPreset) {
+                        Text("液态").tag("liquid")
+                        Text("磨砂").tag("frost")
+                        Text("取色").tag("monet")
+                        Text("暗室").tag("cinema")
+                    }
+                    .pickerStyle(.segmented)
+                    Text("液态：边缘高光带一圈极淡的青紫色散（学 BP-PLAYER 的液态玻璃思路，用 SwiftUI 材质近似，不做全屏采样）；磨砂：高光更散、卡片更乳白；取色：描边与底色借主题紫；暗室：暖色微光、整体更克制。切换后新打开的页面生效。")
                         .font(.footnote).foregroundStyle(Theme.textDim)
                 }
             }
@@ -1086,6 +1107,16 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.92", title: "学 BP·液态玻璃与 Emby 预选", lines: [
+            "拆解 BP-PLAYER（安卓 Emby 客户端，MIT）后按盘点表学其长处（盘点在 bp-player/借鉴盘点-v2.92.md）：学思路、用 Swift 重写，不搬其代码与素材",
+            "玻璃材质四预设（外观与交互→玻璃材质）：液态（默认，原配方加一圈极淡青紫色散描边）／磨砂（高光更散、卡片更乳白）／取色（描边借主题紫）／暗室（暖色微光）；底栏单片玻璃＋选中墨色与 BP 同思路，原本已是此做法，未动",
+            "Emby 播放前预选：电影详情页在有多版本或多音轨时出现「版本」「音轨」菜单，选定按条目记住，播放与续播重解析都按预选走（此前恒播第一个 MediaSource）",
+            "媒体服务器页加「从剪贴板识别服务器信息」：复制一段含地址／账号／密码标签的分享信息，一点自动填进 Emby 登录表单（密码只进内存字段、不落盘）",
+            "mpv 解码可调＋徽章：播放设置加「mpv 解码」硬解／自动／软解；播放页规格药丸追加 HW／SW 解码徽章（此前硬解写死、无从看）",
+            "mpv 音轨／字幕语言记忆：手动选过的轨道语言会被记住，下一部片自动切到同语言轨道（每部只自动套一次，当场改选优先）",
+            "Trakt 同步骨架：设置新增「Trakt 同步」页，Client ID 自行填写（不内置任何凭据）、开关与状态齐备；OAuth 授权与真同步下一批接，未授权前点同步明确报错不假装成功",
+            "未学的也写明了：Hero 预告自动播、3D 翻页日历、服务器自定义图标、同服多地址、Hills／Capy／Yamby 备份互导——理由逐条在盘点表里",
+        ]),
         Entry(version: "v2.91", title: "收官·Rex 差距清单五版", lines: [
             "第十三次通宵收官（补做昨夜未赶上的 R11）：更新日志 v2.81–v2.90 逐条对第十三次通宵计划文件核对通过，全表严格降序、无重复；版本口径三处（buildLabel、project.yml、更新日志首条）一致；本版只做收官修正，不加新功能",
             "Rex 对齐差距清单五版定稿（写入通宵计划文件末尾）：官方 guide 已更新到 0.0.9，唯一变更（模块自定义按钮与条目菜单）已在 v2.81 对齐落地；v2.86 接完 M3U 列表级 catchup／catchup-source 默认值与线路级 catchup type 后，原平台限制「列表级默认值未接」解除，收窄为逐频道 catchup-source 属性未接；栏目缓存 TTL 偏差与字幕 isDefault 选轨口径已在 v2.81 复核并补说明；其余平台限制逐项复核仍在",
@@ -1934,6 +1965,8 @@ struct PlaySettingsView: View {
     @AppStorage("skipIntroSeconds") private var skipIntroSeconds = 0
     @AppStorage("skipOutroSeconds") private var skipOutroSeconds = 0
     @AppStorage("mpvRenderer") private var mpvRenderer = "auto"
+    /// v2.92: mpv decode mode (see MPVController.hwdecValue).
+    @AppStorage("player.mpvHwdec") private var mpvHwdec = "hw"
     @AppStorage("player.showSpeed") private var showSpeed = true
     @AppStorage("player.showResolution") private var showResolution = true
     @AppStorage("player.showPiPButton") private var showPiPButton = true
@@ -1998,6 +2031,19 @@ struct PlaySettingsView: View {
                     }
                     .pickerStyle(.segmented)
                     Text("Metal：画面由 GPU 直出，省电不发热，4K 和 HDR 更好；个别片源画面异常时切回「软件」。下次打开播放器生效。")
+                        .font(.footnote).foregroundStyle(Theme.textDim)
+                }
+            }
+            GlassCard {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("mpv 解码").font(.headline).foregroundStyle(Theme.text)
+                    Picker("解码", selection: $mpvHwdec) {
+                        Text("硬解").tag("hw")
+                        Text("自动").tag("auto")
+                        Text("软解").tag("sw")
+                    }
+                    .pickerStyle(.segmented)
+                    Text("硬解走 VideoToolbox，省电；个别片源硬解花屏/绿屏时切软解。当前解码方式显示在播放页左上角的规格药丸里（HW / SW）。下次打开播放器生效。")
                         .font(.footnote).foregroundStyle(Theme.textDim)
                 }
             }

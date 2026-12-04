@@ -399,8 +399,41 @@ enum EmbyClient {
         return (json["Items"] as? [[String: Any]] ?? []).compactMap(mapItem)
     }
 
-    /// Direct-stream URL for a playable item (movie or episode).
-    static func streamURL(itemID: String) async throws -> String {
+    /// One MediaSource of an item (v2.92: pre-play version/audio
+    /// preselection, inspired by BP-PLAYER (MIT) DetailActivity's
+    /// play-before-you-play MediaSource + audio-track pickers).
+    struct MediaSourceOption: Identifiable {
+        var id: String
+        var label: String
+        var audioTracks: [(index: Int, label: String)]
+        var audioIDs: [Int] { audioTracks.map(\.index) }
+    }
+
+    /// v2.92: the user's preselected MediaSource for one item,
+    /// remembered per item so a re-open keeps the choice.
+    static func preferredSourceID(itemID: String) -> String? {
+        UserDefaults.standard.string(forKey: "emby.preferredSource.\(itemID)")
+    }
+
+    static func setPreferredSourceID(_ id: String?, itemID: String) {
+        let key = "emby.preferredSource.\(itemID)"
+        if let id { UserDefaults.standard.set(id, forKey: key) }
+        else { UserDefaults.standard.removeObject(forKey: key) }
+    }
+
+    static func preferredAudioIndex(itemID: String) -> Int? {
+        let key = "emby.preferredAudio.\(itemID)"
+        return UserDefaults.standard.object(forKey: key) as? Int
+    }
+
+    static func setPreferredAudioIndex(_ index: Int?, itemID: String) {
+        let key = "emby.preferredAudio.\(itemID)"
+        if let index { UserDefaults.standard.set(index, forKey: key) }
+        else { UserDefaults.standard.removeObject(forKey: key) }
+    }
+
+    /// Raw PlaybackInfo POST shared by playbackInfo / streamURL.
+    private static func playbackInfoJSON(itemID: String) async throws -> [String: Any] {
         guard let url = URL(string: base + "/Items/\(itemID)/PlaybackInfo?api_key=\(token)") else {
             throw failure("Emby 地址无效")
         }
@@ -419,17 +452,74 @@ enum EmbyClient {
             ],
         ])
         let (data, _) = try await URLSession.shared.data(for: request)
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let sources = json["MediaSources"] as? [[String: Any]],
-              let source = sources.first,
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw failure("没拿到播放信息")
+        }
+        return json
+    }
+
+    /// All MediaSources of an item with their audio tracks (v2.92),
+    /// for the detail page's preselection menus. Empty on failure —
+    /// preselection is an enhancement, playback falls back silently.
+    static func playbackInfo(itemID: String) async -> [MediaSourceOption] {
+        guard let json = try? await playbackInfoJSON(itemID: itemID),
+              let sources = json["MediaSources"] as? [[String: Any]] else { return [] }
+        return sources.compactMap { source in
+            guard let sourceID = source["Id"] as? String else { return nil }
+            var parts: [String] = []
+            if let name = source["Name"] as? String, !name.isEmpty { parts.append(name) }
+            if let container = source["Container"] as? String, !container.isEmpty {
+                parts.append(container.uppercased())
+            }
+            if let size = source["Size"] as? Int, size > 0 {
+                parts.append(String(format: "%.1f GB", Double(size) / 1_073_741_824))
+            }
+            var audios: [(index: Int, label: String)] = []
+            for stream in source["MediaStreams"] as? [[String: Any]] ?? [] {
+                guard (stream["Type"] as? String) == "Audio",
+                      let index = stream["Index"] as? Int else { continue }
+                var label = stream["DisplayTitle"] as? String ?? ""
+                if label.isEmpty {
+                    let lang = stream["Language"] as? String ?? ""
+                    let codec = stream["Codec"] as? String ?? ""
+                    label = [lang, codec].filter { !$0.isEmpty }.joined(separator: " · ")
+                }
+                audios.append((index: index, label: label.isEmpty ? "音轨 \(index)" : label))
+            }
+            return MediaSourceOption(
+                id: sourceID,
+                label: parts.isEmpty ? "版本" : parts.joined(separator: " · "),
+                audioTracks: audios)
+        }
+    }
+
+    /// Direct-stream URL for a playable item (movie or episode).
+    /// v2.92: mediaSourceId / audioStreamIndex carry the detail
+    /// page's preselection; nil falls back to the remembered
+    /// per-item choice, then to the first source as before.
+    static func streamURL(itemID: String, mediaSourceId: String? = nil,
+                          audioStreamIndex: Int? = nil) async throws -> String {
+        let json = try await playbackInfoJSON(itemID: itemID)
+        guard let sources = json["MediaSources"] as? [[String: Any]], !sources.isEmpty else {
+            throw failure("没拿到播放信息")
+        }
+        let wantedID = mediaSourceId ?? preferredSourceID(itemID: itemID)
+        guard let source = sources.first(where: { ($0["Id"] as? String) == wantedID }) ?? sources.first,
               let sourceID = source["Id"] as? String else {
             throw failure("没拿到播放信息")
         }
+        let audio = audioStreamIndex ?? preferredAudioIndex(itemID: itemID)
         if let direct = source["DirectStreamUrl"] as? String, !direct.isEmpty {
-            return base + direct
+            var url = base + direct
+            if let audio {
+                url += (url.contains("?") ? "&" : "?") + "audioStreamIndex=\(audio)"
+            }
+            return url
         }
         // Static direct-play URL works for any direct-playable file.
-        return "\(base)/Videos/\(itemID)/stream?static=true&mediaSourceId=\(sourceID)&api_key=\(token)"
+        var url = "\(base)/Videos/\(itemID)/stream?static=true&mediaSourceId=\(sourceID)&api_key=\(token)"
+        if let audio { url += "&audioStreamIndex=\(audio)" }
+        return url
     }
 }
 
@@ -1457,6 +1547,10 @@ struct EmbyMovieView: View {
     @State private var downloadNote: String?
     @ObservedObject private var downloads = DownloadManager.shared
     @State private var pendingDownloadID: String?
+    /// v2.92: pre-play version/audio preselection (see EmbyClient).
+    @State private var mediaSources: [EmbyClient.MediaSourceOption] = []
+    @State private var selectedSourceID: String?
+    @State private var selectedAudioIndex: Int?
 
     init(movie: EmbyClient.Item) {
         self.movie = movie
@@ -1549,6 +1643,7 @@ struct EmbyMovieView: View {
                         .lineSpacing(4)
                 }
                 actionRow
+                preselectRow
                 if hasResume, resumeItem.runTimeTicks > 0 {
                     VStack(alignment: .leading, spacing: 6) {
                         GeometryReader { geo in
@@ -1608,7 +1703,83 @@ struct EmbyMovieView: View {
                 detailItem = detail
                 isFavorite = detail.isFavorite
             }
+            // v2.92: version/audio options for preselection; the
+            // remembered choice (if any) starts selected.
+            let sources = await EmbyClient.playbackInfo(itemID: movie.id)
+            mediaSources = sources
+            if let remembered = EmbyClient.preferredSourceID(itemID: movie.id),
+               sources.contains(where: { $0.id == remembered }) {
+                selectedSourceID = remembered
+            } else {
+                selectedSourceID = sources.first?.id
+            }
+            selectedAudioIndex = EmbyClient.preferredAudioIndex(itemID: movie.id)
         }
+    }
+
+    /// v2.92: version / audio preselection menus (inspired by
+    /// BP-PLAYER (MIT)): shown only when the item actually has a
+    /// choice — more than one MediaSource, or more than one audio
+    /// track on the selected source. Choices persist per item.
+    private var preselectRow: some View {
+        let source = mediaSources.first(where: { $0.id == selectedSourceID }) ?? mediaSources.first
+        return Group {
+            if mediaSources.count > 1 || (source?.audioTracks.count ?? 0) > 1 {
+                HStack(spacing: 10) {
+                    if mediaSources.count > 1 {
+                        Menu {
+                            ForEach(mediaSources) { option in
+                                Button {
+                                    Haptics.selection()
+                                    selectedSourceID = option.id
+                                    EmbyClient.setPreferredSourceID(option.id, itemID: movie.id)
+                                } label: {
+                                    if option.id == selectedSourceID {
+                                        Label(option.label, systemImage: "checkmark")
+                                    } else {
+                                        Text(option.label)
+                                    }
+                                }
+                            }
+                        } label: {
+                            preselectChip(icon: "film.stack", text: "版本")
+                        }
+                    }
+                    if let source, source.audioTracks.count > 1 {
+                        Menu {
+                            ForEach(source.audioTracks, id: \.index) { track in
+                                Button {
+                                    Haptics.selection()
+                                    selectedAudioIndex = track.index
+                                    EmbyClient.setPreferredAudioIndex(track.index, itemID: movie.id)
+                                } label: {
+                                    if track.index == selectedAudioIndex {
+                                        Label(track.label, systemImage: "checkmark")
+                                    } else {
+                                        Text(track.label)
+                                    }
+                                }
+                            }
+                        } label: {
+                            preselectChip(icon: "waveform", text: "音轨")
+                        }
+                    }
+                    Spacer()
+                }
+            }
+        }
+    }
+
+    private func preselectChip(icon: String, text: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).font(.caption.weight(.semibold))
+            Text(text).font(.caption.weight(.medium))
+            Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
+        }
+        .foregroundStyle(Theme.text)
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .background(Theme.glass, in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.glassStroke, lineWidth: 1))
     }
 
     /// DetailView actionRow, Emby edition: white play capsule
@@ -1688,7 +1859,12 @@ struct EmbyMovieView: View {
     /// once for instant start; the resolver re-resolves on
     /// demand (line switches / retries) by item id.
     private func play() async {
-        let firstURL = try? await EmbyClient.streamURL(itemID: movie.id)
+        // v2.92: the preselected version/audio ride along; the
+        // resolver re-reads the remembered choice on re-resolves.
+        let sourceID = selectedSourceID
+        let audioIndex = selectedAudioIndex
+        let firstURL = try? await EmbyClient.streamURL(
+            itemID: movie.id, mediaSourceId: sourceID, audioStreamIndex: audioIndex)
         playSelection = MoviePlaySelection(
             initial: firstURL.map { ($0, [:]) },
             resumeAt: hasResume ? resumeSeconds : 0,

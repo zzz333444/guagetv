@@ -41,6 +41,17 @@ final class MPVController: ObservableObject {
         metalActive = UserDefaults.standard.string(forKey: "mpvRenderer") != "sw"
     }
 
+    /// Decode mode from 设置 → 播放 → mpv 解码 (v2.92, inspired by
+    /// BP-PLAYER (MIT)'s HW/HW+/SW badge switch): hw = VideoToolbox
+    /// hard decode, auto = mpv's auto-safe, sw = software only.
+    static var hwdecValue: String {
+        switch UserDefaults.standard.string(forKey: "player.mpvHwdec") ?? "hw" {
+        case "auto": return "auto-safe"
+        case "sw": return "no"
+        default: return "videotoolbox"
+        }
+    }
+
     func attachMetalLayer(_ layer: MPVMetalLayer) { metalLayer = layer }
     func detachMetalLayer() { metalLayer = nil }
     @Published var isPlaying = false
@@ -110,7 +121,7 @@ final class MPVController: ObservableObject {
                 setOptionOn(h, "vo", "gpu-next")
                 setOptionOn(h, "gpu-api", "vulkan")
                 setOptionOn(h, "gpu-context", "moltenvk")
-                setOptionOn(h, "hwdec", "videotoolbox")
+                setOptionOn(h, "hwdec", Self.hwdecValue)
                 // Direct rendering: decoder output goes straight
                 // to the VO without a CPU-side copy (mpv falls
                 // back internally when a codec can't do it).
@@ -128,7 +139,7 @@ final class MPVController: ObservableObject {
                 }
             } else {
                 setOptionOn(h, "vo", "libmpv")
-                setOptionOn(h, "hwdec", "auto-safe")
+                setOptionOn(h, "hwdec", Self.hwdecValue)
             }
             setOptionOn(h, "terminal", "no")
             setOptionOn(h, "msg-level", "all=warn")
@@ -267,6 +278,7 @@ final class MPVController: ObservableObject {
         let scale = UserDefaults.standard.object(forKey: "subtitleScale") as? Double ?? 1.0
         setProperty("sub-scale", String(scale))
         specText = ""
+        appliedTrackPrefs = false
         command(["loadfile", url.absoluteString])
         // P1 (v1.62): a fresh mpv core defaults to 1x speed, so
         // restore the user's saved rate here (reload/recovery and
@@ -329,6 +341,7 @@ final class MPVController: ObservableObject {
         _ = mpv_set_property_string(h, "http-header-fields", fields)
         _ = mpv_set_property_string(h, "start", startAt > 1 ? String(startAt) : "none")
         specText = ""
+        appliedTrackPrefs = false
         command(["loadfile", url.absoluteString])
     }
 
@@ -368,6 +381,13 @@ final class MPVController: ObservableObject {
     /// second subtitle track above the primary one.
     @Published var currentSecondarySubID = -1
     private var pollCount = 0
+    /// v2.92: track-language preference memory (inspired by
+    /// BP-PLAYER (MIT) AudioPrefs/SubtitlePrefs): the language of
+    /// the track the user last picked by hand is remembered, and
+    /// the next file auto-selects a same-language track once.
+    private var audioLangByID: [Int: String] = [:]
+    private var subLangByID: [Int: String] = [:]
+    private var appliedTrackPrefs = false
 
     /// track-list via per-index string properties (mpv exposes
     /// them read-only); refreshed on a 1s cadence from poll().
@@ -390,9 +410,11 @@ final class MPVController: ObservableObject {
             let track = PlayerTrack(id: tid, label: label, selected: selected)
             if type == "audio" {
                 audios.append(track)
+                audioLangByID[tid] = lang
                 if selected { curA = tid }
             } else {
                 subs.append(track)
+                subLangByID[tid] = lang
                 if selected { curS = tid }
             }
         }
@@ -400,18 +422,50 @@ final class MPVController: ObservableObject {
         if subs != subTracks { subTracks = subs }
         currentAudioID = curA
         currentSubID = curS
+        applyTrackPrefsOnce(audios: audios, subs: subs, currentAudio: curA, currentSub: curS)
         let secondary = stringProperty("secondary-sid").flatMap(Int.init) ?? -1
         if secondary != currentSecondarySubID { currentSecondarySubID = secondary }
+    }
+
+    /// v2.92: once per file, steer audio/subtitle to the
+    /// remembered languages (see audioLangByID). Runs inside
+    /// refreshTracks; a hand pick afterwards sets the flags via
+    /// selectAudio/selectSub saving the new preference.
+    private func applyTrackPrefsOnce(audios: [PlayerTrack], subs: [PlayerTrack],
+                                     currentAudio: Int, currentSub: Int) {
+        guard !appliedTrackPrefs, !audios.isEmpty || !subs.isEmpty else { return }
+        appliedTrackPrefs = true
+        let defaults = UserDefaults.standard
+        if let want = defaults.string(forKey: "player.prefAudioLang"), !want.isEmpty,
+           audioLangByID[currentAudio] != want,
+           let match = audios.first(where: { audioLangByID[$0.id] == want }) {
+            setProperty("aid", "\(match.id)")
+            currentAudioID = match.id
+        }
+        if let want = defaults.string(forKey: "player.prefSubLang"), !want.isEmpty,
+           subLangByID[currentSub] != want,
+           let match = subs.first(where: { subLangByID[$0.id] == want }) {
+            setProperty("sid", "\(match.id)")
+            currentSubID = match.id
+        }
     }
 
     func selectAudio(_ id: Int) {
         setProperty("aid", id < 0 ? "no" : "\(id)")
         currentAudioID = id
+        // v2.92: remember the picked track's language as the
+        // global audio preference for the next file.
+        if id >= 0, let lang = audioLangByID[id], !lang.isEmpty {
+            UserDefaults.standard.set(lang, forKey: "player.prefAudioLang")
+        }
     }
 
     func selectSub(_ id: Int) {
         setProperty("sid", id < 0 ? "no" : "\(id)")
         currentSubID = id
+        if id >= 0, let lang = subLangByID[id], !lang.isEmpty {
+            UserDefaults.standard.set(lang, forKey: "player.prefSubLang")
+        }
     }
 
     func selectSecondarySub(_ id: Int) {
@@ -609,7 +663,12 @@ final class MPVController: ObservableObject {
            let w = stringProperty("width"), let h = stringProperty("height"),
            w != "0", h != "0" {
             let codec = stringProperty("video-codec") ?? ""
-            specText = codec.isEmpty ? "\(w)×\(h)" : "\(w)×\(h) · \(codec)"
+            // v2.92: decode badge (inspired by BP-PLAYER (MIT)):
+            // HW = VideoToolbox hard decode, SW = software.
+            let hwdec = stringProperty("hwdec-current") ?? ""
+            let badge = hwdec == "videotoolbox" ? "HW"
+                : (hwdec.isEmpty || hwdec == "no" ? "SW" : "HW")
+            specText = (codec.isEmpty ? "\(w)×\(h)" : "\(w)×\(h) · \(codec)") + " · \(badge)"
         }
     }
 }

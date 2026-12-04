@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// Media-server settings + WebDAV browsing + local file playback
@@ -16,6 +17,8 @@ struct MediaServerSettingsView: View {
     @State private var loggingIn = false
     /// All signed-in Emby servers (multi-server, v1.74).
     @State private var serverList: [EmbyClient.Server] = EmbyClient.servers
+    /// v2.92: what the clipboard recogniser found, shown under the button.
+    @State private var clipNote: String?
 
     @AppStorage("webdav.servers") private var webdavJSON = "[]"
     @State private var davName = ""
@@ -90,6 +93,21 @@ struct MediaServerSettingsView: View {
                         }
                         Text("已登录的服务器都在这里，点「切换」换当前服务器；下面的表单可以再登录一个新服务器。")
                             .font(.caption).foregroundStyle(Theme.textDim)
+                    }
+                    // v2.92: clipboard recognition (inspired by
+                    // BP-PLAYER (MIT) ServerClip): paste a server
+                    // share text once, the fields fill themselves.
+                    Button {
+                        Haptics.tap()
+                        applyClipboardServerInfo()
+                    } label: {
+                        Label("从剪贴板识别服务器信息", systemImage: "doc.on.clipboard")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Theme.accent)
+                    }
+                    .buttonStyle(.plain)
+                    if let clipNote {
+                        Text(clipNote).font(.caption).foregroundStyle(Theme.textDim)
                     }
                     field("服务器地址，如 http://192.168.1.10:8096", text: $embyURL)
                     field("用户名", text: $embyUser)
@@ -232,6 +250,24 @@ struct MediaServerSettingsView: View {
         } catch {
             embyStatus = error.localizedDescription
         }
+    }
+
+    /// v2.92: fill the Emby form from the clipboard (see
+    /// ServerClipParser). The password lands only in the in-memory
+    /// field, exactly like a hand-typed one — never persisted.
+    private func applyClipboardServerInfo() {
+        guard let text = UIPasteboard.general.string, !text.isEmpty else {
+            clipNote = "剪贴板是空的——先复制服务器分享信息再点这里"
+            return
+        }
+        let found = ServerClipParser.parse(text)
+        var got: [String] = []
+        if let url = found.url { embyURL = url; got.append("地址") }
+        if let user = found.user { embyUser = user; got.append("账号") }
+        if let password = found.password { embyPassword = password; got.append("密码") }
+        clipNote = got.isEmpty
+            ? "没在剪贴板里认出服务器地址——确认复制的是含 http 地址的分享信息"
+            : "已识别并填入：\(got.joined(separator: "、"))，核对后点登录"
     }
 
     /// Re-read the server list + status line after any change.
@@ -673,5 +709,70 @@ struct MediaHubSection: View {
         }
         .padding(14)
         .glassPanel(cornerRadius: Theme.innerCardRadius)
+    }
+}
+
+/// Clipboard server-info parser (v2.92, rewritten in Swift from the
+/// label-first idea in BP-PLAYER (MIT) ServerClip.java): labelled
+/// values win — 地址/服务器/url, 账号/用户名/user, 密码/password,
+/// 端口/port; the first http(s) URL in the text is the address, and
+/// a labelled port is folded into it when the URL has none. Prose
+/// around the labels is ignored, so a typical share message
+/// ("线路：https://…:8443 账号：abc 密码：xyz") parses cleanly.
+enum ServerClipParser {
+    struct Found {
+        var url: String?
+        var user: String?
+        var password: String?
+    }
+
+    private static let urlLabels = ["服务器地址", "地址", "服务器", "url", "address"]
+    private static let userLabels = ["用户账号", "用户名", "账号", "帐号", "账户", "user", "username", "account"]
+    private static let passLabels = ["用户密码", "密码", "口令", "password", "passwd", "pwd"]
+    private static let portLabels = ["端口", "port"]
+
+    static func parse(_ text: String) -> Found {
+        var found = Found()
+        // Address: first http(s) token anywhere in the text.
+        if let range = text.range(of: "https?://[^\\s，。；、]+", options: .regularExpression) {
+            found.url = String(text[range]).trimmingCharacters(in: CharacterSet(charactersIn: "，。；、)）]】"))
+        }
+        found.user = labelledValue(in: text, labels: userLabels)
+        found.password = labelledValue(in: text, labels: passLabels)
+        // A labelled port with a port-less URL: fold it in.
+        if let port = labelledValue(in: text, labels: portLabels),
+           let url = found.url, !urlHasPort(url) {
+            found.url = url + ":" + port
+        }
+        // Labelled address lines override the bare-token URL when
+        // they carry one themselves (share texts often list the
+        // current line separately from备用 lines).
+        if let labelled = labelledValue(in: text, labels: urlLabels),
+           labelled.hasPrefix("http") {
+            found.url = labelled
+        }
+        return found
+    }
+
+    /// Value after "label：" / "label:" / "label=" on the same line,
+    /// longest labels first so 用户密码 beats 密码.
+    private static func labelledValue(in text: String, labels: [String]) -> String? {
+        let sorted = labels.sorted { $0.count > $1.count }
+        for line in text.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            for label in sorted {
+                guard let r = trimmed.range(of: label, options: .caseInsensitive) else { continue }
+                var rest = trimmed[r.upperBound...].trimmingCharacters(in: .whitespaces)
+                guard rest.hasPrefix("：") || rest.hasPrefix(":") || rest.hasPrefix("=") else { continue }
+                rest = rest.dropFirst().trimmingCharacters(in: .whitespaces)
+                let value = rest.components(separatedBy: .whitespaces).first ?? ""
+                if !value.isEmpty { return value }
+            }
+        }
+        return nil
+    }
+
+    private static func urlHasPort(_ url: String) -> Bool {
+        URLComponents(string: url)?.port != nil
     }
 }
