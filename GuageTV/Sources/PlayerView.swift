@@ -403,7 +403,15 @@ struct PlayerView: View {
                     .opacity(0.02)
                     .allowsHitTesting(false)
                 if hudVisible, dragMode == .scrub {
-                    VStack { scrubPill; Spacer() }
+                    // v2.93: the pill used to hang at the top
+                    // centre, right on top of the title bar and
+                    // the stats strip (user screenshot: the time
+                    // bubble covers the title, the +offset sits
+                    // on the PiP icon). It now rides above the
+                    // bottom bar, and the chrome hides for the
+                    // duration of the drag (see the chrome gate
+                    // below), so nothing competes with it.
+                    VStack { Spacer(); scrubPill }
                 } else if hudVisible {
                     hud
                 }
@@ -439,7 +447,7 @@ struct PlayerView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                if showChrome {
+                if showChrome, dragMode != .scrub {
                     chrome(isLandscape: geo.size.width > geo.size.height)
                 }
                 if let toast {
@@ -825,8 +833,9 @@ struct PlayerView: View {
         }
     }
 
-    /// Scrub feedback: a floating card at the top centre — the
-    /// target frame on top when the native engine can render one
+    /// Scrub feedback: a floating card above the bottom bar
+    /// (v2.93: moved down from the top centre — see the render
+    /// gate) — the target frame on top when the native engine can render one
     /// (v2.38: the user asked to see where the scrub lands), then
     /// target / total and the signed offset from the drag start.
     /// mpv follows the drag with live keyframe seeks instead, so
@@ -850,7 +859,7 @@ struct PlayerView: View {
         .foregroundStyle(Theme.text)
         .padding(.horizontal, 18).padding(.vertical, 10)
         .background(Color(white: 0.16).opacity(0.88), in: RoundedRectangle(cornerRadius: 18))
-        .padding(.top, 12)
+        .padding(.bottom, 84)
     }
 
     private var deltaLabel: String {

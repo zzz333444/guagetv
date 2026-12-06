@@ -29,7 +29,7 @@ struct SettingsView: View {
     }
 
     /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.92 · 学 BP·液态玻璃与 Emby 预选"
+    static let buildLabel = "v2.93 · 修轮播错位·快进浮层·搜索排序"
 
     var body: some View {
         NavigationStack {
@@ -1107,6 +1107,11 @@ struct ChangelogView: View {
     }
 
     private static let entries: [Entry] = [
+        Entry(version: "v2.93", title: "修轮播错位·快进浮层·搜索排序", lines: [
+            "首页轮播错位修复（用户截图：上一页尾巴露在左边、当前页溢出右缘、圆点却已在新页）：自动轮播原先只看 6.5 秒定时器，手势拖动或减速途中撞上定时滚动会把分页停在两页之间；现自动轮播只在轮播完全静止时触发，任何拖动都算一次触摸，停稳后圆点与实际页不一致会自动钉回",
+            "播放快进时间浮层移位（用户截图：时间气泡压住标题、+偏移压住画中画图标）：横滑快进时顶部/底部控制条自动隐藏，时间卡改到进度条上方，不再和标题栏、规格信息抢位置",
+            "搜索结果按相关度排序（用户反馈搜不准、想要的片子找不到）：以前结果纯按站点返回顺序排，精确片名常被一堆近名淹没；现聚合卡片与站内列表都按 精确同名 > 片名以关键词开头 > 片名含关键词 > 关键词含片名 排序，同级再比线路数与年份，想要的片子直接排最前",
+        ]),
         Entry(version: "v2.92", title: "学 BP·液态玻璃与 Emby 预选", lines: [
             "拆解 BP-PLAYER（安卓 Emby 客户端，MIT）后按盘点表学其长处（盘点在 bp-player/借鉴盘点-v2.92.md）：学思路、用 Swift 重写，不搬其代码与素材",
             "玻璃材质四预设（外观与交互→玻璃材质）：液态（默认，原配方加一圈极淡青紫色散描边）／磨砂（高光更散、卡片更乳白）／取色（描边借主题紫）／暗室（暖色微光）；底栏单片玻璃＋选中墨色与 BP 同思路，原本已是此做法，未动",

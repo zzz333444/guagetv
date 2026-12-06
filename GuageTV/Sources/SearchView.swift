@@ -452,13 +452,32 @@ struct SearchView: View {
     /// down to nothing drop out entirely. Both browsers
     /// (titleGroups, visibleGroups) read this, never `results`.
     private var filteredResults: [(site: TVBoxConfig.Site, items: [VodItem])] {
-        guard selectedYear != nil || selectedType != nil else { return results }
-        return results.compactMap { group in
-            let items = group.items.filter { item in
-                (selectedYear == nil || Self.normalizedYear(item.year) == selectedYear)
-                && (selectedType == nil || item.typeName == selectedType)
+        let base: [(site: TVBoxConfig.Site, items: [VodItem])]
+        if selectedYear == nil && selectedType == nil {
+            base = results
+        } else {
+            base = results.compactMap { group in
+                let items = group.items.filter { item in
+                    (selectedYear == nil || Self.normalizedYear(item.year) == selectedYear)
+                    && (selectedType == nil || item.typeName == selectedType)
+                }
+                return items.isEmpty ? nil : (site: group.site, items: items)
             }
-            return items.isEmpty ? nil : (site: group.site, items: items)
+        }
+        // v2.93: within each site's group, best matches first —
+        // the site's own fuzzy order buries the exact title, and
+        // the per-site browser renders this order verbatim (the
+        // aggregated browser also benefits: a group's first
+        // entry is its card representative). Arrival order is
+        // kept inside a tier via the enumerated offset.
+        let kw = lastSearchedKeyword
+        return base.map { group in
+            (site: group.site, items: group.items.enumerated().sorted { a, b in
+                let ta = Self.relevanceTier(a.element.name, keyword: kw)
+                let tb = Self.relevanceTier(b.element.name, keyword: kw)
+                if ta != tb { return ta < tb }
+                return a.offset < b.offset
+            }.map(\.element))
         }
     }
 
@@ -575,7 +594,24 @@ struct SearchView: View {
             split.append(TitleGroup(key: group.key + "|剧集", title: group.title,
                                     year: group.year, entries: seriesEntries))
         }
-        return split
+        // v2.93: order the cards by relevance to the searched
+        // keyword (exact title first), then by how many lines
+        // carry the title, then newest year. The enumerated
+        // offset is the final tiebreaker so equal cards keep
+        // their arrival order instead of shuffling on repaint.
+        let kw = lastSearchedKeyword
+        return split.enumerated().sorted { a, b in
+            let ta = Self.relevanceTier(a.element.title, keyword: kw)
+            let tb = Self.relevanceTier(b.element.title, keyword: kw)
+            if ta != tb { return ta < tb }
+            if a.element.entries.count != b.element.entries.count {
+                return a.element.entries.count > b.element.entries.count
+            }
+            let ya = Int(a.element.year) ?? 0
+            let yb = Int(b.element.year) ?? 0
+            if ya != yb { return ya > yb }
+            return a.offset < b.offset
+        }.map(\.element)
     }
 
     /// v2.64: high-confidence movie / series classes for the
@@ -645,6 +681,40 @@ struct SearchView: View {
             .replacingOccurrences(of: " ", with: "")
             .replacingOccurrences(of: "　", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// v2.93: ranking-only normalisation — like normalizedTitle
+    /// but also drops the punctuation that sites sprinkle into
+    /// the same film's name （蜘蛛侠：英雄重生 / 蜘蛛侠-英雄重生 /
+    /// 《蜘蛛侠》…). Deliberately NOT used for the merge key:
+    /// titleGroups' key keeps the v2.47–2.64 behaviour, this one
+    /// only decides which card floats to the top.
+    static func rankingKey(_ name: String) -> String {
+        var t = normalizedTitle(name)
+        for ch in "：:·・-—–_()（）[]【】《》" {
+            t = t.replacingOccurrences(of: String(ch), with: "")
+        }
+        return t
+    }
+
+    /// v2.93: relevance tier of a title against the searched
+    /// keyword — the fix for "搜不准、想要的片子不在前面". A
+    /// site's own search is a loose fuzzy match, so one query
+    /// returns the exact film buried under dozens of near-names,
+    /// and both browsers used to render in pure arrival order.
+    /// Tiers: 0 exact, 1 title starts with the keyword, 2 title
+    /// contains it, 3 the keyword contains the title (the user
+    /// typed extra words — a year, 国语， 完整版…), 4 the rest
+    /// of the fuzzy haul.
+    static func relevanceTier(_ name: String, keyword: String) -> Int {
+        let t = rankingKey(name)
+        let k = rankingKey(keyword)
+        guard !k.isEmpty, !t.isEmpty else { return 4 }
+        if t == k { return 0 }
+        if t.hasPrefix(k) { return 1 }
+        if t.contains(k) { return 2 }
+        if k.contains(t) { return 3 }
+        return 4
     }
 
     private var aggregatedBrowser: some View {

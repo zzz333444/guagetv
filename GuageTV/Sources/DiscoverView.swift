@@ -37,6 +37,17 @@ struct DiscoverView: View {
     /// v2.45: paging-scroll position for the hero carousel
     /// (replaces the page TabView — see hero).
     @State private var heroScrollID: Int?
+    /// v2.93: live scroll phase of the hero carousel. The
+    /// auto-advance used to fire on a bare 6.5 s timer, so a tick
+    /// landing mid-drag (or mid-deceleration) scrolled
+    /// programmatically against the user's gesture and the pager
+    /// parked between pages — user screenshot: the previous
+    /// page's tail on the left, the current page spilling off the
+    /// right edge, dots already on the new page. The advance now
+    /// only fires while the carousel is fully idle, any non-idle
+    /// phase counts as a touch, and settling back to idle re-pins
+    /// the position to the dots' page if the two ever disagree.
+    @State private var heroScrollPhase: ScrollPhase = .idle
 
     private var heroItems: [TMDBClient.TMDBTitle] { Array(trending.prefix(8)) }
     private var heroArt: String? {
@@ -350,7 +361,7 @@ struct DiscoverView: View {
     private func heroAutoAdvance() async {
         while !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 1_000_000_000)
-            guard !heroItems.isEmpty,
+            guard !heroItems.isEmpty, heroScrollPhase == .idle,
                   Date().timeIntervalSince(lastHeroTouch) > 6.5 else { continue }
             withAnimation(.easeInOut(duration: 0.45)) {
                 heroIndex = (heroIndex + 1) % heroItems.count
@@ -400,6 +411,19 @@ struct DiscoverView: View {
                 }
                 .scrollTargetBehavior(.paging)
                 .scrollPosition(id: $heroScrollID, anchor: .leading)
+                .onScrollPhaseChange { _, phase in
+                    heroScrollPhase = phase
+                    if phase != .idle {
+                        lastHeroTouch = Date()
+                    } else if heroItems.indices.contains(heroIndex),
+                              heroScrollID != heroItems[heroIndex].id {
+                        // Settled on a different page than the
+                        // dots claim — re-pin to the dots' page.
+                        withAnimation(.easeInOut(duration: 0.3)) {
+                            heroScrollID = heroItems[heroIndex].id
+                        }
+                    }
+                }
                 .frame(height: 540)
                 .onChange(of: heroScrollID) { _, newID in
                     guard let newID,
