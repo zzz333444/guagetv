@@ -4,7 +4,9 @@ iOS 18+ 上的 TVBox 播放器壳：导入 TVBox 配置，跑 CMS / Python / JS(
 
 **怎么装** → [`安装说明-SideStore.md`](./安装说明-SideStore.md)。全程不需要 Mac：在 Actions 里下最新 IPA，用 SideStore 配自己的 Apple ID 签名装进 iPhone。
 
-## 现在能做什么（v2.94）
+## 现在能做什么
+
+（按 v2.94 的实现整理；版本号由 CI 自动加，数字会往前跑，功能清单以代码为准。）
 
 ### 源
 
