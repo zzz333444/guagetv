@@ -34,20 +34,19 @@ struct DiscoverView: View {
     /// failed row keeps its header and offers a retry instead
     /// of the whole page going blank.
     @State private var failedRows: Set<Int> = []
-    /// v2.45: paging-scroll position for the hero carousel
-    /// (replaces the page TabView — see hero).
-    @State private var heroScrollID: Int?
-    /// v2.93: live scroll phase of the hero carousel. The
-    /// auto-advance used to fire on a bare 6.5 s timer, so a tick
-    /// landing mid-drag (or mid-deceleration) scrolled
-    /// programmatically against the user's gesture and the pager
-    /// parked between pages — user screenshot: the previous
-    /// page's tail on the left, the current page spilling off the
-    /// right edge, dots already on the new page. The advance now
-    /// only fires while the carousel is fully idle, any non-idle
-    /// phase counts as a touch, and settling back to idle re-pins
-    /// the position to the dots' page if the two ever disagree.
-    @State private var heroScrollPhase: ScrollPhase = .idle
+    /// v2.94: the hero carousel is hand-driven — the page
+    /// offset is a pure function of heroIndex plus the live
+    /// drag translation, so a resting carousel is aligned by
+    /// construction (see hero). The id-anchored paging
+    /// ScrollView it replaces rested ~110 pt short of the
+    /// target page on the user's device across four fix
+    /// rounds (v2.45–v2.93); there is no scroll position left
+    /// to desync. heroDragAxis is the in-flight drag's
+    /// direction lock: nil = undecided, true = horizontal
+    /// (the carousel owns the drag), false = vertical (the
+    /// page scroll owns it; the carousel ignores the drag).
+    @State private var heroDragOffset: CGFloat = 0
+    @State private var heroDragAxis: Bool?
 
     private var heroItems: [TMDBClient.TMDBTitle] { Array(trending.prefix(8)) }
     private var heroArt: String? {
@@ -163,38 +162,14 @@ struct DiscoverView: View {
         StartupTiming.markFirstContentOnce()
     }
 
-    /// v2.50: trending 落定后把分页位置钉在合法页上（见 hero）——
-    /// 首到即指到第一页，刷新后越界的 heroIndex 夹回 0。
-    /// v2.67: 后台刷新会把 trending 换成新榜单，旧的分页锚点
-    /// 可能指向新榜单里不存在的 id——以前只在锚点为 nil 时钉
-    /// 一次，换榜后锚点一直是 stale 的；scrollPosition 收到不
-    /// 存在的 id 可能把轮播弹回第 0 页，而 heroIndex／圆点／环
-    /// 境光仍指另一页，三处错位。现每次榜单落定都校验锚点，
-    /// 不在榜内就重钉到当前 hero 页（不是第 0 页，保住用户正
-    /// 在看的那一页）；旧榜的标题美术字缓存一并清掉。
+    /// v2.94: a list landing only needs the index clamped
+    /// back into range (the hand-driven carousel has no scroll
+    /// anchor to pin — see hero) and the previous list's title
+    /// artwork dropped. The clamp keeps the user's current
+    /// page whenever it still exists in the new list.
     private func syncHeroPosition() {
         if heroIndex >= heroItems.count { heroIndex = 0 }
-        let currentID = heroItems.indices.contains(heroIndex)
-            ? heroItems[heroIndex].id : trending.first?.id
-        if heroScrollID == nil
-            || !heroItems.contains(where: { $0.id == heroScrollID }) {
-            heroScrollID = currentID
-        }
-        // v2.76: the anchor id may survive a refresh at a
-        // different index (trending reshuffles daily) — the
-        // scroll position follows the id, but heroIndex only
-        // tracked the id *value* changing, so the dots, the
-        // ambient art and the auto-advance kept pointing at
-        // the old index while the visible page had moved.
-        // Re-derive the index from the anchor on every list
-        // landing; a shift also restarts the 6.5 s auto-advance
-        // window so the user is not yanked twice in a row.
-        if let anchor = heroScrollID,
-           let anchorIndex = heroItems.firstIndex(where: { $0.id == anchor }),
-           anchorIndex != heroIndex {
-            heroIndex = anchorIndex
-            lastHeroTouch = Date()
-        }
+        if heroIndex < 0 { heroIndex = 0 }
         logos = logos.filter { entry in
             heroItems.contains { $0.id == entry.key }
         }
@@ -361,84 +336,60 @@ struct DiscoverView: View {
     private func heroAutoAdvance() async {
         while !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 1_000_000_000)
-            guard !heroItems.isEmpty, heroScrollPhase == .idle,
+            guard !heroItems.isEmpty, heroDragAxis == nil,
                   Date().timeIntervalSince(lastHeroTouch) > 6.5 else { continue }
-            withAnimation(.easeInOut(duration: 0.45)) {
-                heroIndex = (heroIndex + 1) % heroItems.count
+            let next = (heroIndex + 1) % heroItems.count
+            if next == 0 {
+                // Wrap-around jumps straight back to the first
+                // page — animating it would sweep backwards
+                // through every page in between.
+                heroIndex = 0
+            } else {
+                withAnimation(.easeInOut(duration: 0.45)) {
+                    heroIndex = next
+                }
             }
+            lastHeroTouch = Date()
+            prefetchNextHeroArt()
         }
     }
 
-    /// v2.45: the hero carousel is a horizontal paging
-    /// ScrollView driven by scrollPosition, not a page TabView.
-    /// The TabView's own pager swallowed vertical drags that
-    /// started on the hero, so a pull-down meant to scroll the
-    /// page could flip hero pages — or trip pull-to-refresh
-    /// mid-page. The inner scroll view now only ever scrolls
-    /// horizontally; vertical drags go straight to the outer
-    /// ScrollView, so refresh only engages at the true top with
-    /// the system threshold. Auto-advance and the dots still
-    /// drive heroIndex; heroIndex drives the scroll position
-    /// back the other way (each direction guarded so the two
-    /// bindings never ping-pong).
-    /// v2.50: paging-misalignment root fix (user screenshot:
-    /// neighbour page's art + half a synopsis peeking in from
-    /// the left, whole page shifted right). The v2.45 pages
-    /// sized themselves with `.containerRelativeFrame(.horizontal)`
-    /// — inside a nested ScrollView under ignoresSafeArea(top)
-    /// that measurement can come back including the safe area
-    /// on the first frame, so each page was wider than the
-    /// visible area and every paging stop landed shifted right;
-    /// with scrollPosition starting nil there was no alignment
-    /// anchor at all. Pages now take an explicit width from a
-    /// GeometryReader at the hero level (the real laid-out
-    /// width), carry an explicit .id, scroll with anchor
-    /// .leading, and syncHeroPosition() pins the position to
-    /// the first page the moment trending lands — so a paging
-    /// stop can only be an exact multiple of the page width.
+    /// v2.94: the hero carousel is hand-driven — no inner
+    /// ScrollView at all. The v2.45–v2.93 paging ScrollView
+    /// (scrollPosition id anchor + paging target behaviour)
+    /// kept coming to rest ~110 pt short of the target page
+    /// on the user's device — previous page's tail on the
+    /// left, current page spilling off the right edge, dots
+    /// already on the new page — through four fix rounds
+    /// (explicit page widths, anchor re-pins, scroll-phase
+    /// gating). Here the page strip's offset is a pure
+    /// function, -heroIndex × pageWidth + drag translation,
+    /// so at rest the visible page is heroIndex's page by
+    /// construction; there is no scroll state to desync.
+    /// The drag is simultaneous with the page scroll and
+    /// direction-locked: a vertical-dominant drag is left to
+    /// the page (pull-to-refresh included), a
+    /// horizontal-dominant one drives the carousel with
+    /// rubber-banding at the two ends.
     private var hero: some View {
         GeometryReader { geo in
+            let pageWidth = geo.size.width
             ZStack(alignment: .bottom) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 0) {
-                        ForEach(heroItems) { item in
-                            heroPage(item)
-                                .frame(width: geo.size.width)
-                                .id(item.id)
-                        }
-                    }
-                    .scrollTargetLayout()
-                }
-                .scrollTargetBehavior(.paging)
-                .scrollPosition(id: $heroScrollID, anchor: .leading)
-                .onScrollPhaseChange { _, phase in
-                    heroScrollPhase = phase
-                    if phase != .idle {
-                        lastHeroTouch = Date()
-                    } else if heroItems.indices.contains(heroIndex),
-                              heroScrollID != heroItems[heroIndex].id {
-                        // Settled on a different page than the
-                        // dots claim — re-pin to the dots' page.
-                        withAnimation(.easeInOut(duration: 0.3)) {
-                            heroScrollID = heroItems[heroIndex].id
-                        }
+                HStack(spacing: 0) {
+                    // Pages are keyed by position, not by the
+                    // TMDB id: trending/all mixes movies and TV,
+                    // whose numeric ids live in separate
+                    // namespaces and can collide — duplicate
+                    // identities in the strip are undefined
+                    // behaviour for the layout engine.
+                    ForEach(Array(heroItems.enumerated()), id: \.offset) { pair in
+                        heroPage(pair.element)
+                            .frame(width: pageWidth)
                     }
                 }
-                .frame(height: 540)
-                .onChange(of: heroScrollID) { _, newID in
-                    guard let newID,
-                          let idx = heroItems.firstIndex(where: { $0.id == newID }),
-                          idx != heroIndex else { return }
-                    heroIndex = idx
-                    lastHeroTouch = Date()
-                    prefetchNextHeroArt()
-                }
-                .onChange(of: heroIndex) { _, _ in
-                    guard heroItems.indices.contains(heroIndex) else { return }
-                    let id = heroItems[heroIndex].id
-                    guard heroScrollID != id else { return }
-                    heroScrollID = id
-                }
+                .frame(width: pageWidth, height: 540, alignment: .leading)
+                .offset(x: -CGFloat(heroIndex) * pageWidth + heroDragOffset)
+                .simultaneousGesture(heroDragGesture(pageWidth: pageWidth))
 
                 // Dot indicators (Rex: small dots under the synopsis;
                 // v2.20: the active page stretches into a pill, the
@@ -454,8 +405,50 @@ struct DiscoverView: View {
                 .padding(.bottom, 14)
             }
             .frame(height: 540)
+            .clipped()
         }
         .frame(height: 540)
+    }
+
+    /// The carousel drag: direction-locks on the first
+    /// movement, follows the finger while horizontal (with
+    /// rubber-band resistance past the first/last page), and
+    /// on release settles to the neighbouring page past a
+    /// 50 pt threshold — or springs back. Index change and
+    /// drag-offset reset animate together so the strip lands
+    /// exactly on the target page.
+    private func heroDragGesture(pageWidth: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                if heroDragAxis == nil {
+                    heroDragAxis = abs(value.translation.width) > abs(value.translation.height)
+                    lastHeroTouch = Date()
+                }
+                guard heroDragAxis == true else { return }
+                var dx = value.translation.width
+                if (heroIndex == 0 && dx > 0)
+                    || (heroIndex == heroItems.count - 1 && dx < 0) {
+                    dx *= 0.35
+                }
+                heroDragOffset = dx
+            }
+            .onEnded { value in
+                defer { heroDragAxis = nil }
+                guard heroDragAxis == true else { return }
+                lastHeroTouch = Date()
+                var target = heroIndex
+                if value.translation.width < -50, heroIndex < heroItems.count - 1 {
+                    target = heroIndex + 1
+                } else if value.translation.width > 50, heroIndex > 0 {
+                    target = heroIndex - 1
+                }
+                let changed = target != heroIndex
+                withAnimation(.easeOut(duration: 0.28)) {
+                    heroIndex = target
+                    heroDragOffset = 0
+                }
+                if changed { prefetchNextHeroArt() }
+            }
     }
 
     private func heroPage(_ item: TMDBClient.TMDBTitle) -> some View {
