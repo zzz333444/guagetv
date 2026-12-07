@@ -28,8 +28,16 @@ struct SettingsView: View {
         }
     }
 
-    /// Bump on every shipped build so screenshots self-identify.
-    static let buildLabel = "v2.94 · 轮播重写为手动驱动"
+    /// 版本号不再手改：CI 每次构建前会把 project.yml 里的
+    /// CFBundleShortVersionString 与 CFBundleVersion 各 +1
+    /// （scripts/bump_version.py），打完包再提交回 main，所以这里
+    /// 直接读打包进 App 的那份 Info.plist 即可，永远和实际构建一致。
+    /// 读不到时（如 SwiftUI 预览里没有 Bundle 主包）退回 "v0.0"。
+    static var buildLabel: String {
+        let raw = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let version = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return version.isEmpty ? "v0.0" : "v\(version)"
+    }
 
     var body: some View {
         NavigationStack {
@@ -123,8 +131,9 @@ struct SettingsView: View {
                                 // page was added — the row lagged 34
                                 // versions behind the real changelog.
                                 // Derive it from buildLabel so it can
-                                // never go stale again.
-                                value: Self.buildLabel.components(separatedBy: " ").first ?? "v2.21") {
+                                // never go stale again (buildLabel now
+                                // reads the packaged Info.plist).
+                                value: Self.buildLabel) {
                             ChangelogView()
                         }
                         rexDivider()
