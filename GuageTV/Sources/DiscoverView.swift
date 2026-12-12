@@ -47,6 +47,15 @@ struct DiscoverView: View {
     /// page scroll owns it; the carousel ignores the drag).
     @State private var heroDragOffset: CGFloat = 0
     @State private var heroDragAxis: Bool?
+    /// v2.97 watchdog state (see heroAutoAdvance): when the
+    /// in-flight drag last reported movement, its last raw
+    /// translation, and the baseline a watchdog reset leaves
+    /// behind so a finger that was merely held still does not
+    /// make the strip jump when it moves again.
+    @State private var heroDragUpdatedAt: Date?
+    @State private var heroDragLastTranslation: CGFloat = 0
+    @State private var heroDragBaseline: CGFloat = 0
+    @State private var heroDragBaselineAt: Date?
 
     private var heroItems: [TMDBClient.TMDBTitle] { Array(trending.prefix(8)) }
     private var heroArt: String? {
@@ -114,6 +123,7 @@ struct DiscoverView: View {
         .onDisappear {
             rowPrefetchTask?.cancel()
             heroPrefetchTask?.cancel()
+            resetHeroDrag()
         }
     }
 
@@ -170,6 +180,9 @@ struct DiscoverView: View {
     private func syncHeroPosition() {
         if heroIndex >= heroItems.count { heroIndex = 0 }
         if heroIndex < 0 { heroIndex = 0 }
+        // v2.97: a fresh list landing mid-drag (or after a
+        // cancelled one) must not inherit a leftover offset.
+        resetHeroDrag()
         logos = logos.filter { entry in
             heroItems.contains { $0.id == entry.key }
         }
@@ -333,9 +346,50 @@ struct DiscoverView: View {
 
     // MARK: Hero
 
+    /// v2.97: drop any in-flight drag state, snapping the
+    /// strip back onto heroIndex's page. Safe to call when no
+    /// drag is active (all values already at rest).
+    private func resetHeroDrag(animated: Bool = false) {
+        heroDragAxis = nil
+        heroDragUpdatedAt = nil
+        heroDragBaseline = 0
+        heroDragBaselineAt = nil
+        if heroDragOffset != 0 {
+            if animated {
+                withAnimation(.easeOut(duration: 0.28)) { heroDragOffset = 0 }
+            } else {
+                heroDragOffset = 0
+            }
+        }
+    }
+
     private func heroAutoAdvance() async {
         while !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 1_000_000_000)
+            // v2.97 watchdog: DragGesture.onEnded is not
+            // guaranteed — when the outer ScrollView (or a
+            // system gesture) steals the touch mid-drag,
+            // onEnded never fires and heroDragOffset freezes
+            // mid-page: the strip rests half a page off with
+            // the dots still on the old page, and the
+            // heroDragAxis guard below stalls auto-advance
+            // for good (user screenshot 2026-12-13, v2.94:
+            // strip parked at -280 pt, dots on page one).
+            // A live drag reports movement constantly, so an
+            // axis lock with no movement for 3 s is a dead
+            // drag: reset it. The last translation becomes
+            // the baseline, so if the finger was only held
+            // still, its next movement resumes from where
+            // the strip snapped instead of jumping.
+            if heroDragAxis != nil,
+               Date().timeIntervalSince(heroDragUpdatedAt ?? .distantPast) > 3 {
+                heroDragBaseline = heroDragLastTranslation
+                heroDragBaselineAt = Date()
+                heroDragAxis = nil
+                heroDragUpdatedAt = nil
+                lastHeroTouch = Date()
+                withAnimation(.easeOut(duration: 0.28)) { heroDragOffset = 0 }
+            }
             guard !heroItems.isEmpty, heroDragAxis == nil,
                   Date().timeIntervalSince(lastHeroTouch) > 6.5 else { continue }
             let next = (heroIndex + 1) % heroItems.count
@@ -420,26 +474,47 @@ struct DiscoverView: View {
     private func heroDragGesture(pageWidth: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
+                heroDragUpdatedAt = Date()
+                heroDragLastTranslation = value.translation.width
                 if heroDragAxis == nil {
-                    heroDragAxis = abs(value.translation.width) > abs(value.translation.height)
+                    // A fresh gesture starts near the 12 pt
+                    // minimum distance; a large first
+                    // translation right after a watchdog reset
+                    // is the same finger resuming, so only a
+                    // small (or stale) baseline is dropped.
+                    if abs(value.translation.width) < 30
+                        || Date().timeIntervalSince(heroDragBaselineAt ?? .distantPast) > 8 {
+                        heroDragBaseline = 0
+                        heroDragBaselineAt = nil
+                    }
+                    heroDragAxis = abs(value.translation.width - heroDragBaseline)
+                        > abs(value.translation.height)
                     lastHeroTouch = Date()
                 }
                 guard heroDragAxis == true else { return }
-                var dx = value.translation.width
+                var dx = value.translation.width - heroDragBaseline
                 if (heroIndex == 0 && dx > 0)
                     || (heroIndex == heroItems.count - 1 && dx < 0) {
                     dx *= 0.35
                 }
-                heroDragOffset = dx
+                // Never more than one page from rest, however
+                // far the finger travels.
+                heroDragOffset = min(max(dx, -pageWidth), pageWidth)
             }
             .onEnded { value in
-                defer { heroDragAxis = nil }
+                defer {
+                    heroDragAxis = nil
+                    heroDragUpdatedAt = nil
+                    heroDragBaseline = 0
+                    heroDragBaselineAt = nil
+                }
                 guard heroDragAxis == true else { return }
                 lastHeroTouch = Date()
+                let dx = value.translation.width - heroDragBaseline
                 var target = heroIndex
-                if value.translation.width < -50, heroIndex < heroItems.count - 1 {
+                if dx < -50, heroIndex < heroItems.count - 1 {
                     target = heroIndex + 1
-                } else if value.translation.width > 50, heroIndex > 0 {
+                } else if dx > 50, heroIndex > 0 {
                     target = heroIndex - 1
                 }
                 let changed = target != heroIndex

@@ -190,14 +190,17 @@ struct DetailView: View {
             }
         }
         .task {
-            if TMDBClient.isOn {
-                tmdbInfo = await TMDBClient.lookup(name: detail.name, year: detail.year)
-                if let info = tmdbInfo, info.tmdbID > 0 {
-                    async let cast = TMDBClient.credits(for: info)
-                    async let similar = TMDBClient.similar(for: info)
-                    tmdbCast = await cast
-                    tmdbSimilar = await similar
-                }
+            // v2.97: no longer gated on TMDB being configured —
+            // lookup falls back to keyless Douban for the
+            // backdrop/score/synopsis, so the hero still gets
+            // a real landscape still without a TMDB key. Cast
+            // and similar stay TMDB-only (tmdbID > 0).
+            tmdbInfo = await TMDBClient.lookup(name: detail.name, year: detail.year)
+            if let info = tmdbInfo, info.tmdbID > 0 {
+                async let cast = TMDBClient.credits(for: info)
+                async let similar = TMDBClient.similar(for: info)
+                tmdbCast = await cast
+                tmdbSimilar = await similar
             }
         }
         .sheet(isPresented: $showSimilarSearch) {
@@ -273,11 +276,21 @@ struct DetailView: View {
             let meta = [detail.year, detail.typeName, detail.area]
                 .filter { !$0.isEmpty }
             if !meta.isEmpty {
-                Text(meta.joined(separator: " · "))
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.textDim)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+                // v2.97 (CupO-X detail layout, glass-spec
+                // version): meta as frosted capsules over the
+                // dissolving hero instead of a plain text line.
+                HStack(spacing: 7) {
+                    ForEach(meta, id: \.self) { item in
+                        Text(item)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.text.opacity(0.92))
+                            .lineLimit(1)
+                            .padding(.horizontal, 11).padding(.vertical, 5)
+                            .background(Theme.glass, in: Capsule())
+                            .overlay(Capsule().strokeBorder(
+                                Theme.glassStroke, lineWidth: 1))
+                    }
+                }
             }
             if !detail.remarks.isEmpty {
                 Text(detail.remarks)
@@ -291,7 +304,8 @@ struct DetailView: View {
                 HStack(spacing: 6) {
                     StarBarView(value: value)
                     Text(score).font(.subheadline.weight(.bold))
-                    Text("TMDB").font(.caption).foregroundStyle(Theme.textDim)
+                    Text(tmdbInfo?.scoreSource ?? "TMDB")
+                        .font(.caption).foregroundStyle(Theme.textDim)
                 }
                 .foregroundStyle(Theme.text)
             }

@@ -15,6 +15,11 @@ enum TMDBClient {
         /// and simply refetch once — self-healing.
         var tmdbID: Int = 0
         var mediaType: String = ""
+        /// v2.97: which source the score came from — "TMDB",
+        /// or "豆瓣" when the keyless Douban fallback filled
+        /// it (see doubanLookup). Old cached entries lack the
+        /// key, fail to decode, and refetch once.
+        var scoreSource: String = "TMDB"
     }
 
     struct CastMember: Identifiable {
@@ -157,6 +162,44 @@ enum TMDBClient {
 
     static func lookup(name: String, year: String) async -> Info? {
         if let hit = cached(name: name, year: year) { return hit }
+        var info = await tmdbLookup(name: name, year: year)
+        // v2.97 Douban fallback (learned from CupO-X's keyless
+        // Rexxar pipeline, rewritten): when TMDB is off, does
+        // not answer, or leaves the backdrop/score/overview
+        // empty, Douban's mobile API fills the gaps — no key
+        // needed, domestic route, Chinese synopsis and the
+        // Douban score users actually recognise.
+        if info == nil || info!.backdrop.isEmpty
+            || info!.score.isEmpty || info!.overview.isEmpty {
+            if let douban = await doubanLookup(name: name, year: year) {
+                if var merged = info {
+                    if merged.backdrop.isEmpty { merged.backdrop = douban.backdrop }
+                    if merged.overview.isEmpty { merged.overview = douban.overview }
+                    if merged.score.isEmpty {
+                        merged.score = douban.score
+                        merged.scoreSource = douban.scoreSource
+                    }
+                    info = merged
+                } else {
+                    info = douban
+                }
+            }
+        }
+        guard let info else { return nil }
+        // Cache even a partial hit so a title is only searched once.
+        var map = (UserDefaults.standard.dictionary(forKey: cacheKey) as? [String: String]) ?? [:]
+        if let encoded = try? JSONEncoder().encode(info),
+           let raw = String(data: encoded, encoding: .utf8) {
+            if map.count >= cacheMaxEntries {
+                for key in map.keys.prefix(50) { map.removeValue(forKey: key) }
+            }
+            map[name + "|" + year] = raw
+            UserDefaults.standard.set(map, forKey: cacheKey)
+        }
+        return info
+    }
+
+    private static func tmdbLookup(name: String, year: String) async -> Info? {
         guard isOn else { return nil }
         var comps = URLComponents(string: base + "/3/search/multi")
         comps?.queryItems = [
@@ -178,23 +221,118 @@ enum TMDBClient {
             ?? candidates[0]
         let backdropPath = picked["backdrop_path"] as? String ?? ""
         let vote = picked["vote_average"] as? Double ?? 0
-        let info = Info(
+        return Info(
             backdrop: imageURL(backdropPath, size: "w780"),
             overview: picked["overview"] as? String ?? "",
             score: vote > 0 ? String(format: "%.1f", vote) : "",
             tmdbID: (picked["id"] as? NSNumber)?.intValue ?? 0,
             mediaType: (picked["media_type"] as? String) ?? "")
-        // Cache even a partial hit so a title is only searched once.
-        var map = (UserDefaults.standard.dictionary(forKey: cacheKey) as? [String: String]) ?? [:]
-        if let encoded = try? JSONEncoder().encode(info),
-           let raw = String(data: encoded, encoding: .utf8) {
-            if map.count >= cacheMaxEntries {
-                for key in map.keys.prefix(50) { map.removeValue(forKey: key) }
-            }
-            map[name + "|" + year] = raw
-            UserDefaults.standard.set(map, forKey: cacheKey)
+    }
+
+    // MARK: Douban keyless fallback (v2.97)
+
+    /// One GET against Douban's mobile Rexxar API. It answers
+    /// without a key but wants a mobile identity and a Douban
+    /// Referer (verified 2026-12-13: search/detail/photos all
+    /// 200; the legacy subject_suggest endpoint 403s, unused).
+    private static func doubanJSON(_ path: String) async -> [String: Any]? {
+        guard let url = URL(string: "https://m.douban.com/rexxar/api/v2" + path)
+        else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        request.setValue("https://m.douban.com/", forHTTPHeaderField: "Referer")
+        request.setValue(
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
+                + "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 "
+                + "Mobile/15E148 Safari/604.1",
+            forHTTPHeaderField: "User-Agent")
+        guard let (data, _) = try? await URLSession.shared.data(for: request)
+        else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    }
+
+    /// Search Douban by title, then pull the detail (score,
+    /// synopsis) and the best landscape still (backdrop).
+    /// Books and doulists in the mixed search results are
+    /// filtered out by target_type; an exact-title or
+    /// same-year subject wins over mere relevance order.
+    private static func doubanLookup(name: String, year: String) async -> Info? {
+        let query = name.addingPercentEncoding(
+            withAllowedCharacters: .urlQueryAllowed) ?? name
+        guard let root = await doubanJSON(
+                "/search/weixin?q=\(query)&start=0&count=5"),
+              let items = root["items"] as? [[String: Any]]
+        else { return nil }
+        let subjects: [(kind: String, target: [String: Any])] = items.compactMap {
+            guard let kind = $0["target_type"] as? String,
+                  kind == "movie" || kind == "tv",
+                  let target = $0["target"] as? [String: Any],
+                  target["id"] != nil else { return nil }
+            return (kind, target)
         }
-        return info
+        guard !subjects.isEmpty else { return nil }
+        func titleOf(_ t: [String: Any]) -> String { t["title"] as? String ?? "" }
+        func yearOf(_ t: [String: Any]) -> String {
+            (t["year"] as? String) ?? (t["year"] as? NSNumber).map { "\($0.intValue)" } ?? ""
+        }
+        let picked = subjects.first { titleOf($0.target) == name }
+            ?? (!year.isEmpty ? subjects.first { yearOf($0.target) == year } : nil)
+            ?? subjects[0]
+        let doubanID = (picked.target["id"] as? String)
+            ?? (picked.target["id"] as? NSNumber).map { "\($0.intValue)" } ?? ""
+        guard !doubanID.isEmpty else { return nil }
+
+        var score = ""
+        if let rating = picked.target["rating"] as? [String: Any],
+           let value = (rating["value"] as? NSNumber)?.doubleValue, value > 0 {
+            score = String(format: "%.1f", value)
+        }
+        var overview = ""
+        if let detail = await doubanJSON("/\(picked.kind)/\(doubanID)") {
+            if let intro = detail["intro"] as? String {
+                overview = intro
+                    .components(separatedBy: .whitespacesAndNewlines)
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " ")
+            }
+            if score.isEmpty,
+               let rating = detail["rating"] as? [String: Any],
+               let value = (rating["value"] as? NSNumber)?.doubleValue, value > 0 {
+                score = String(format: "%.1f", value)
+            }
+        }
+        var backdrop = ""
+        if let photosRoot = await doubanJSON(
+                "/\(picked.kind)/\(doubanID)/photos?type=S&start=0&count=6"),
+           let photos = photosRoot["photos"] as? [[String: Any]] {
+            backdrop = bestLandscapeStill(photos)
+        }
+        guard !backdrop.isEmpty || !score.isEmpty || !overview.isEmpty
+        else { return nil }
+        return Info(backdrop: backdrop, overview: overview, score: score,
+                    scoreSource: "豆瓣")
+    }
+
+    /// Widest true-landscape still (ratio 1.3–2.6) from a
+    /// Douban photos list; portrait posters never qualify —
+    /// a stretched 2:3 cover as hero art looks broken.
+    private static func bestLandscapeStill(_ photos: [[String: Any]]) -> String {
+        var bestURL = ""
+        var bestWidth = 0
+        for photo in photos {
+            guard let image = photo["image"] as? [String: Any],
+                  let large = (image["large"] as? [String: Any])
+                      ?? (image["normal"] as? [String: Any]),
+                  let url = large["url"] as? String, !url.isEmpty,
+                  let width = (large["width"] as? NSNumber)?.intValue,
+                  let height = (large["height"] as? NSNumber)?.intValue,
+                  height > 0, width > height else { continue }
+            let ratio = Double(width) / Double(height)
+            guard ratio >= 1.3, ratio <= 2.6, width > bestWidth else { continue }
+            bestWidth = width
+            bestURL = url
+        }
+        return bestURL
     }
 
     // MARK: Discover catalogue lists

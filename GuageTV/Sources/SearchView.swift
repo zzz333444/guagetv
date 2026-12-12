@@ -86,6 +86,14 @@ struct SearchView: View {
     @State private var searchTotalCount = 0
     /// The active line's jar URL when the Jar proxy is configured;
     /// jar sites join the search only then.
+    /// v2.97 pinyin-initial suggestions (CupO-X idea,
+    /// rewritten): typing QYN offers 庆余年 as a chip row
+    /// under the header — local initials matches over
+    /// recents/hot titles first, then the iQiyi suggest
+    /// endpoint (Bilibili as backup), both of which answer
+    /// pinyin initials directly (verified 2026-12-13).
+    @State private var suggestions: [String] = []
+    @State private var suggestTask: Task<Void, Never>?
     @State private var searchJarURL = ""
     /// Per-site jar URLs: cross-line search pulls jar sites from
     /// every library line, and each line ships its own spider jar.
@@ -154,6 +162,7 @@ struct SearchView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 headerBar
+                suggestionRow
                 statusRow
                 content
             }
@@ -181,6 +190,7 @@ struct SearchView: View {
         }
         .onDisappear {
             debounceTask?.cancel()
+            suggestTask?.cancel()
             voice.stop()
         }
     }
@@ -207,6 +217,7 @@ struct SearchView: View {
                     .onSubmit { beginSearch() }
                     .onChange(of: keyword) { _, newValue in
                         scheduleDebouncedSearch(newValue)
+                        scheduleSuggestions(newValue)
                     }
                 if !keyword.isEmpty {
                     Button { keyword = "" } label: {
@@ -1175,6 +1186,148 @@ struct SearchView: View {
         }
     }
 
+    // MARK: Pinyin-initial suggestions (v2.97)
+
+    /// Letters/digits only, 2–24 chars, at least one letter:
+    /// QYN, SHWJ, LLDQ2. Chinese input never qualifies, so
+    /// the normal search path is untouched.
+    private static func isInitialsQuery(_ kw: String) -> Bool {
+        guard kw.count >= 2, kw.count <= 24 else { return false }
+        var hasLetter = false
+        for scalar in kw.unicodeScalars {
+            if (65...90).contains(scalar.value) || (97...122).contains(scalar.value) {
+                hasLetter = true
+            } else if !(48...57).contains(scalar.value) {
+                return false
+            }
+        }
+        return hasLetter
+    }
+
+    /// Pinyin initials of a Chinese title via the system
+    /// transliterator (庆余年 → qyn) — no bundled table.
+    /// Non-Chinese words contribute their first letter, digits
+    /// pass through (流浪地球2 → lldq2).
+    private static func pinyinInitials(of title: String) -> String {
+        let mutable = NSMutableString(string: title)
+        CFStringTransform(mutable, nil, kCFStringTransformMandarinLatin, false)
+        CFStringTransform(mutable, nil, kCFStringTransformStripDiacritics, false)
+        var initials = ""
+        for word in (mutable as String).split(separator: " ") {
+            if let first = word.first, first.isLetter || first.isNumber {
+                initials.append(first)
+            }
+        }
+        return initials.lowercased()
+    }
+
+    private func scheduleSuggestions(_ newValue: String) {
+        suggestTask?.cancel()
+        let kw = newValue.trimmingCharacters(in: .whitespaces)
+        guard Self.isInitialsQuery(kw) else {
+            suggestions = []
+            return
+        }
+        let lower = kw.lowercased()
+        // Local first: recents + hot titles whose initials
+        // start with the query — zero latency, works offline.
+        var local: [String] = []
+        for title in recents + hotTitles
+        where Self.pinyinInitials(of: title).hasPrefix(lower)
+            && !local.contains(title) {
+            local.append(title)
+        }
+        suggestions = Array(local.prefix(8))
+        suggestTask = Task {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
+            let online = await Self.fetchOnlineSuggestions(lower)
+            guard !Task.isCancelled,
+                  keyword.trimmingCharacters(in: .whitespaces)
+                      .lowercased() == lower else { return }
+            var merged = local
+            for title in online where !merged.contains(title) {
+                merged.append(title)
+            }
+            suggestions = Array(merged.prefix(10))
+        }
+    }
+
+    /// iQiyi suggest first (its index is film/TV-shaped and
+    /// answers initials directly), Bilibili when iQiyi is
+    /// empty or unreachable. Noise suffixes (免费全集 etc.)
+    /// are trimmed; failures just leave the local matches.
+    private static func fetchOnlineSuggestions(_ query: String) async -> [String] {
+        let noise = ["免费全集", "全集免费", "在线观看", "免费观看",
+                     "高清完整版", "完整版免费", "大结局", "剧情介绍"]
+        func clean(_ raw: [String]) -> [String] {
+            var out: [String] = []
+            for name in raw {
+                var title = name.trimmingCharacters(in: .whitespaces)
+                for suffix in noise where title.hasSuffix(suffix) {
+                    title = String(title.dropLast(suffix.count))
+                }
+                if !title.isEmpty, !out.contains(title) { out.append(title) }
+            }
+            return out
+        }
+        func getJSON(_ urlString: String) async -> [String: Any]? {
+            guard let url = URL(string: urlString) else { return nil }
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 2.5
+            guard let (data, _) = try? await URLSession.shared.data(for: request)
+            else { return nil }
+            return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        }
+        if let root = await getJSON(
+                "https://suggest.video.iqiyi.com/?key=\(query)&platform=11&rltnum=10"),
+           let data = root["data"] as? [[String: Any]] {
+            let names = clean(data.compactMap { $0["name"] as? String })
+            if !names.isEmpty { return names }
+        }
+        if let root = await getJSON(
+                "https://s.search.bilibili.com/main/suggest?term=\(query)"),
+           let result = root["result"] as? [String: Any],
+           let tags = result["tag"] as? [[String: Any]] {
+            return clean(tags.compactMap {
+                ($0["name"] as? String) ?? ($0["value"] as? String)
+            })
+        }
+        return []
+    }
+
+    @ViewBuilder
+    private var suggestionRow: some View {
+        if !suggestions.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    Image(systemName: "textformat.abc")
+                        .font(.caption)
+                        .foregroundStyle(Theme.textDim)
+                    ForEach(suggestions, id: \.self) { title in
+                        Button {
+                            keyword = title
+                            suggestions = []
+                            beginSearch()
+                        } label: {
+                            Text(title)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Theme.text)
+                                .lineLimit(1)
+                                .padding(.horizontal, 13).padding(.vertical, 7)
+                                .background(Theme.glass, in: Capsule())
+                                .overlay(Capsule().strokeBorder(
+                                    Theme.glassStroke, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 18)
+            }
+            .padding(.vertical, 6)
+        }
+    }
+
     /// 300 ms debounce on keyword input (F2): wait for a pause in
     /// typing, then search. Each keystroke cancels the pending
     /// task, so only the final keyword is searched; a search
@@ -1186,9 +1339,19 @@ struct SearchView: View {
         debounceTask?.cancel()
         let kw = newValue.trimmingCharacters(in: .whitespaces)
         guard !kw.isEmpty else { return }
+        // v2.97: pinyin-initial input (QYN) is almost never
+        // a literal site keyword — give the suggestion chips
+        // time to land and be tapped before burning a
+        // cross-line search on the initials themselves.
+        let initialsLike = Self.isInitialsQuery(kw)
         debounceTask = Task {
-            try? await Task.sleep(nanoseconds: 300_000_000)
+            try? await Task.sleep(
+                nanoseconds: initialsLike ? 900_000_000 : 300_000_000)
             guard !Task.isCancelled else { return }
+            if initialsLike, !suggestions.isEmpty,
+               keyword.trimmingCharacters(in: .whitespaces) == kw {
+                return
+            }
             var waited = 0
             while searching && waited < 20 {
                 try? await Task.sleep(nanoseconds: 150_000_000)

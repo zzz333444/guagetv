@@ -81,10 +81,22 @@ enum NetFetch {
     /// require a Referer — the image's own origin is the usual key.
     static func imageData(from url: URL) async throws -> Data {
         var req = URLRequest(url: url, timeoutInterval: 12)
-        req.setValue(okhttpUA, forHTTPHeaderField: "User-Agent")
         req.setValue("image/avif,image/webp,image/png,image/jpeg,*/*", forHTTPHeaderField: "Accept")
-        if let scheme = url.scheme, let host = url.host {
-            req.setValue("\(scheme)://\(host)/", forHTTPHeaderField: "Referer")
+        if let host = url.host, host.hasSuffix("doubanio.com") {
+            // v2.97: Douban's image CDN 418/403s the okhttp
+            // identity and its own-origin Referer; a mobile
+            // Safari identity with an m.douban.com Referer is
+            // what it serves (verified 2026-12-13). Needed
+            // for the Douban backdrop fallback in TMDB.swift.
+            req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
+                + "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 "
+                + "Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+            req.setValue("https://m.douban.com/", forHTTPHeaderField: "Referer")
+        } else {
+            req.setValue(okhttpUA, forHTTPHeaderField: "User-Agent")
+            if let scheme = url.scheme, let host = url.host {
+                req.setValue("\(scheme)://\(host)/", forHTTPHeaderField: "Referer")
+            }
         }
         let (data, response) = try await URLSession.shared.data(for: req)
         if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
